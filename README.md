@@ -19,9 +19,11 @@ PoB PoE2 source (vendor/PathOfBuilding-PoE2/src, untouched)
   - `luajit-src/` – LuaJIT at commit `2460b3ff`, the one PoB's CI uses.
   - `bin/` – `luajit.exe` + `lua51.dll` built from that source (not committed).
   - `smoke.jsonl` – sample requests for testing the bridge.
-- `sidecar/bridge.lua` – the JSON protocol. Commands: `ping`, `summary`, `newBuild`, `loadXml {xml,name}`, `exportXml`, `addItem {text}`, `addSkill {text}`, `setMainSkill {index}`, `setLevel {level}`, `tree` (static geometry), `toggleNode {id, attribute?}`, `setClass {classId}`, `setAscendancy {ascendClassId}`.
+- `sidecar/bridge.lua` – the JSON protocol. Commands: `ping`, `summary`, `newBuild`, `loadXml {xml,name}`, `exportXml`, `addItem {text}`, `addSkill {text}`, `setMainSkill {index}`, `setLevel {level}`, `tree` (static geometry), `toggleNode {id, attribute?}`, `setClass {classId}`, `setAscendancy {ascendClassId}`. Skills: `gems` (PoE2 gem catalogue), `addSkillGroup {gemId}`, `removeSkillGroup {group}`, `setSkillGroup {group, enabled?, includeInFullDPS?, set1?, set2?, label?}`, `addGem {group, gemId}`, `removeGem {group, gem}`, `setGem {group, gem, level?, quality?, enabled?}`, `setMainSkill {group, skill?}`, `setMainSkillOption {option, value}`, `skillDps` (each skill as if main).
+- `app/src/skills.ts` – Skills tab (in-game style rows with support sockets) and the sidebar main-skill panel.
 - `app/src/tree.ts` – canvas passive tree (drag to pan, wheel to zoom, click to allocate/deallocate; node positions come from PoB's own `PassiveTree` processing).
 - `app` – the Tauri app.
+- `tools/gem-icons/fetch.mjs` – downloads gem icons into `app/public/gem-icons/` (see Run).
 - `tools/tree-art` – converts PoB's tree sprites into `app/public/tree-art/<version>/`.
 
 ## Run
@@ -41,6 +43,14 @@ cd tools/tree-art && cargo build --release && cd ../.. && tools/tree-art/target/
 ```
 
 This writes PNGs plus a `manifest.json` per tree version: about 350 MB for all five versions, 80 MB for the current one. These files are generated, so keep them out of git. Without them the tree still works, but draws plain shapes.
+
+Then download the gem icons (about 4 MB). They come from the RePoE data export (https://repoe-fork.github.io/poe2/) and are matched to PoB gems through the game metadata id PoB stores as `gameId`. Lineage supports use their item art. Run this again after updating PoB:
+
+```bash
+node tools/gem-icons/fetch.mjs
+```
+
+The icons are written to `app/public/gem-icons/` and are not committed. Without them, gems show two-letter tiles. Hover text on gems comes from PoB's own gem tooltip, through the `gemTooltip` bridge command.
 
 ```bash
 cd app && npm install && npm run tauri dev

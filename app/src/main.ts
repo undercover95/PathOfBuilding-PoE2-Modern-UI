@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { TreeView, type TreeData, type TreeState } from "./tree";
+import { colored } from "./pobtext";
+import { SkillsView, renderMainSkill, type SkillGroup, type MainSkill } from "./skills";
 
 type Summary = {
   tree: TreeState;
@@ -10,40 +12,18 @@ type Summary = {
   stats: { label: string; value?: string }[];
   warnings: string[];
   items: { slot: string; name: string; rarity: string }[];
-  skills: { index: number; label: string; enabled: boolean; main: boolean }[];
+  skills: SkillGroup[];
+  mainSkill: MainSkill;
+  spirit?: { total: number; unreserved: number };
 };
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const statusEl = $("status");
 
-// SimpleGraphic's built-in colour escapes; ^xRRGGBB is handled inline.
-const BASE_COLORS = ["#000", "#f00", "#0f0", "#00f", "#ff0", "#f0f", "#0ff", "#fff", "#b3b3b3", "#666"];
-
-/** Render a PoB string with ^N / ^xRRGGBB colour escapes as coloured spans (textContent only, no HTML injection). */
-function colored(text: string): DocumentFragment {
-  const frag = document.createDocumentFragment();
-  const re = /\^(x[0-9A-Fa-f]{6}|[0-9])/g;
-  let color = "";
-  let last = 0;
-  const push = (s: string) => {
-    if (!s) return;
-    const span = document.createElement("span");
-    span.textContent = s;
-    if (color && color !== "#fff") span.style.color = color;
-    frag.append(span);
-  };
-  for (const m of text.matchAll(re)) {
-    push(text.slice(last, m.index));
-    color = m[1][0] === "x" ? "#" + m[1].slice(1) : BASE_COLORS[Number(m[1])];
-    last = m.index! + m[0].length;
-  }
-  push(text.slice(last));
-  return frag;
-}
-
 const RARITY_CLASS: Record<string, string> = { NORMAL: "normal", MAGIC: "magic", RARE: "rare", UNIQUE: "unique", RELIC: "unique" };
 
 let treeView: TreeView;
+let skillsView: SkillsView;
 let treeData: TreeData | undefined;
 let treeVersion: string | undefined;
 let current: Summary | undefined;
@@ -96,20 +76,8 @@ function render(s: Summary) {
     ...s.warnings.map((w) => Object.assign(document.createElement("li"), { textContent: w })),
   );
 
-  const skills = $("skills");
-  skills.replaceChildren();
-  for (const sk of s.skills) {
-    const btn = document.createElement("button");
-    btn.className = "row" + (sk.main ? " selected" : "") + (sk.enabled ? "" : " disabled");
-    btn.setAttribute("aria-pressed", String(sk.main));
-    btn.textContent = sk.label;
-    btn.title = "Set as main skill";
-    btn.onclick = () => call("setMainSkill", { index: sk.index });
-    const li = document.createElement("li");
-    li.append(btn);
-    skills.append(li);
-  }
-  if (!s.skills.length) skills.append(Object.assign(document.createElement("li"), { className: "muted", textContent: "No skills yet" }));
+  skillsView.render(s.skills, s.spirit);
+  renderMainSkill($("main-skill"), s.skills, s.mainSkill, call);
 
   const items = $("items");
   items.replaceChildren();
@@ -126,24 +94,31 @@ function render(s: Summary) {
 
 let busy = Promise.resolve();
 
-/** Serialise calls so the UI never races the single-threaded engine. */
-function call(cmd: string, args?: Record<string, unknown>): Promise<unknown> {
+/**
+ * Serialise calls so the UI never races the single-threaded engine.
+ * `quiet` calls (background refreshes like per-skill DPS) don't touch the status bar or busy state.
+ */
+function call(cmd: string, args?: Record<string, unknown>, quiet = false): Promise<unknown> {
   const run = async () => {
-    document.body.classList.add("busy");
-    statusEl.textContent = "Calculating…";
+    if (!quiet) {
+      document.body.classList.add("busy");
+      statusEl.textContent = "Calculating…";
+    }
     try {
       const t = performance.now();
       const result = await invoke("pob", { cmd, args });
       if (result && typeof result === "object" && "stats" in result) render(result as Summary);
-      statusEl.textContent = `Ready · ${cmd} took ${Math.round(performance.now() - t)} ms`;
-      statusEl.classList.remove("error");
+      if (!quiet) {
+        statusEl.textContent = `Ready · ${cmd} took ${Math.round(performance.now() - t)} ms`;
+        statusEl.classList.remove("error");
+      }
       return result;
     } catch (e) {
-      statusEl.textContent = String(e);
+      statusEl.textContent = String(e).replace(/^.*?bridge\.lua:\d+: /, ""); // drop the Lua location prefix
       statusEl.classList.add("error");
       throw e;
     } finally {
-      document.body.classList.remove("busy");
+      if (!quiet) document.body.classList.remove("busy");
     }
   };
   const p = busy.then(run, run);
@@ -208,6 +183,7 @@ window.addEventListener("DOMContentLoaded", () => {
     call("toggleNode", { id: node.id, attribute }).catch(() => {});
   });
   $("fit-tree").onclick = () => treeView.fit();
+  skillsView = new SkillsView($("skills-view"), call);
 
   for (const tab of document.querySelectorAll<HTMLButtonElement>("[role=tab]")) {
     tab.onclick = () => {
@@ -216,6 +192,7 @@ window.addEventListener("DOMContentLoaded", () => {
         t.setAttribute("aria-selected", String(on));
         $(`tab-${t.dataset.tab}`).hidden = !on;
       }
+      if (tab.dataset.tab === "skills") skillsView.scheduleDps();
     };
   }
 
@@ -252,7 +229,7 @@ window.addEventListener("DOMContentLoaded", () => {
   $<HTMLInputElement>("level").onchange = (e) =>
     call("setLevel", { level: Number((e.target as HTMLInputElement).value) }).catch(() => {});
 
-  for (const [formId, cmd] of [["add-skill", "addSkill"], ["add-item", "addItem"]] as const) {
+  for (const [formId, cmd] of [["add-item", "addItem"]] as const) {
     const form = $<HTMLFormElement>(formId);
     form.onsubmit = (e) => {
       e.preventDefault();

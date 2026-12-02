@@ -44,6 +44,7 @@
 
     <main>
       <aside aria-label="Stats">
+        <section id="main-skill" class="main-skill" aria-label="Main skill"></section>
         <h2>Stats</h2>
         <dl id="stats"></dl>
         <ul id="warnings"></ul>
@@ -52,7 +53,8 @@
       <div class="content">
         <nav class="tabs" role="tablist">
           <button role="tab" data-tab="tree" aria-selected="true">Passive tree</button>
-          <button role="tab" data-tab="gear" aria-selected="false">Skills &amp; items</button>
+          <button role="tab" data-tab="skills" aria-selected="false">Skills</button>
+          <button role="tab" data-tab="items" aria-selected="false">Items</button>
         </nav>
 
         <section id="tab-tree" class="tab tree-tab" aria-label="Passive tree">
@@ -68,25 +70,17 @@
           <div id="tree-tooltip" class="tooltip" hidden></div>
         </section>
 
-        <div id="tab-gear" class="tab gear-tab" hidden>
-          <section aria-label="Skills">
-            <h2>Skills</h2>
-            <ul id="skills" class="list"></ul>
-            <form id="add-skill" class="add">
-              <input name="text" placeholder="e.g. Spark 20/0  1" aria-label="Skill line" />
-              <button>Add skill</button>
-            </form>
-          </section>
+        <section id="tab-skills" class="tab skills-tab" hidden aria-label="Skills">
+          <div id="skills-view" class="skills-view"></div>
+        </section>
 
-          <section aria-label="Items">
-            <h2>Items</h2>
-            <ul id="items" class="list"></ul>
-            <form id="add-item" class="add stacked">
-              <textarea name="text" rows="6" placeholder="Paste an item copied from the game (Ctrl+C on the item)" aria-label="Item text"></textarea>
-              <button>Add item</button>
-            </form>
-          </section>
-        </div>
+        <section id="tab-items" class="tab items-tab" hidden aria-label="Items">
+          <ul id="items" class="list"></ul>
+          <form id="add-item" class="add stacked">
+            <textarea name="text" rows="6" placeholder="Paste an item copied from the game (Ctrl+C on the item)" aria-label="Item text"></textarea>
+            <button>Add item</button>
+          </form>
+        </section>
       </div>
     </main>
   </body>

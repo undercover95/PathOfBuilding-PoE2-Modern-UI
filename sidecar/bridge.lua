@@ -32,6 +32,28 @@ local function recalc()
 	runCallback("OnFrame")
 end
 
+local function isSupport(gemData)
+	return gemData and gemData.grantedEffect and gemData.grantedEffect.support and true or false
+end
+
+-- The attribute a gem is coloured by in game: its largest requirement (nil for colourless gems).
+local function gemAttr(gemData)
+	if not gemData then return nil end
+	local s, d, i = gemData.reqStr or 0, gemData.reqDex or 0, gemData.reqInt or 0
+	if s == 0 and d == 0 and i == 0 then return nil end
+	if s >= d and s >= i then return "str" elseif d >= i then return "dex" else return "int" end
+end
+
+-- A sidebar dropdown as data, or nil when PoB hides it for the current main skill.
+local function dropdownState(ctrl)
+	if not ctrl or not ctrl:IsShown() then return nil end
+	local options = { }
+	for i, v in ipairs(ctrl.list) do
+		options[i] = type(v) == "table" and tostring(v.label or v.val or "") or tostring(v)
+	end
+	return { options = options, selected = ctrl.selIndex, enabled = ctrl:IsEnabled() and true or false }
+end
+
 local function summary()
 	local stats = { }
 	for _, row in ipairs(build.controls.statBox.list) do
@@ -53,13 +75,54 @@ local function summary()
 
 	local skills = { }
 	for i, group in ipairs(build.skillsTab.socketGroupList) do
+		local gems = { }
+		for gi, gem in ipairs(group.gemList) do
+			table.insert(gems, {
+				index = gi,
+				name = gem.gemData and gem.gemData.name or gem.nameSpec,
+				gemId = gem.gemId,
+				level = gem.level,
+				quality = gem.quality,
+				maxLevel = gem.gemData and gem.gemData.naturalMaxLevel,
+				enabled = gem.enabled ~= false,
+				support = isSupport(gem.gemData),
+				attr = gemAttr(gem.gemData),
+				error = gem.errMsg,
+			})
+		end
+		local activeSkills = { }
+		for _, activeSkill in ipairs(group.displaySkillList or { }) do
+			table.insert(activeSkills, build.calcsTab.calcs.getActiveSkillDisplayName(activeSkill))
+		end
 		table.insert(skills, {
 			index = i,
 			label = group.displayLabel or "?",
+			customLabel = group.label,
 			enabled = group.enabled ~= false,
+			includeInFullDPS = group.includeInFullDPS and true or false,
 			main = build.mainSocketGroup == i,
+			mainActiveSkill = group.mainActiveSkill or 1,
+			activeSkills = activeSkills,
+			source = group.source, -- set for skills granted by items; those can't be deleted
+			set1 = group.set1 ~= false,
+			set2 = group.set2 ~= false,
+			gems = gems,
 		})
 	end
+
+	-- The main-skill options PoB's sidebar shows for the current main skill (Build:RefreshSkillSelectControls
+	-- decides which apply); a field is nil when the option doesn't apply to this skill.
+	local c = build.controls
+	local mainSkill = {
+		group = build.mainSocketGroup,
+		statSet = dropdownState(c.statSet),
+		part = dropdownState(c.mainSkillPart),
+		stages = c.mainSkillStageCount:IsShown() and (tonumber(c.mainSkillStageCount.buf) or 1) or nil,
+		mines = c.mainSkillMineCount:IsShown() and (tonumber(c.mainSkillMineCount.buf) or 0) or nil,
+		minion = dropdownState(c.mainSkillMinion),
+		minionSkill = dropdownState(c.mainSkillMinionSkill),
+	}
+	local out = build.calcsTab.mainOutput or { }
 
 	local spec = build.spec
 	local alloc, overrides = { }, { }
@@ -89,6 +152,8 @@ local function summary()
 		warnings = build.controls.warnings.lines,
 		items = items,
 		skills = skills,
+		mainSkill = mainSkill,
+		spirit = out.Spirit and { total = out.Spirit, unreserved = out.SpiritUnreserved } or nil,
 	}
 end
 
@@ -131,12 +196,217 @@ function handlers.addSkill(args)
 	return summary()
 end
 
-function handlers.setMainSkill(args)
-	assert(build.skillsTab.socketGroupList[args.index], "no skill group at that index")
-	build.mainSocketGroup = args.index
+-- ---- Skills: every edit goes through the handler of the matching SkillsTab / sidebar control,
+-- ---- so PoB's own rules (level limits, locked weapon sets, item-granted skills) apply.
+
+local function skillGroup(index)
+	local group = build.skillsTab.socketGroupList[tonumber(index)]
+	assert(group, "no skill group " .. tostring(index))
+	return group
+end
+
+-- Point the Skills tab's editor controls at this group, as selecting it in PoB's list does.
+local function editGroup(index)
+	local group = skillGroup(index)
+	build.skillsTab:SetDisplayGroup(group)
+	return group
+end
+
+local function gemSlot(group, gemIndex)
+	assert(group.gemList[tonumber(gemIndex)], "no gem " .. tostring(gemIndex))
+	return build.skillsTab.gemSlots[tonumber(gemIndex)]
+end
+
+local function setCheckBox(ctrl, state, what)
+	assert(ctrl:IsEnabled(), what .. " can't be changed for this skill")
+	ctrl.state = state
+	ctrl.changeFunc(state)
+end
+
+-- Searchable gem catalogue for the UI (static): the PoE2 gems PoB's own gem picker offers by default
+-- (GemSelectControl:PopulateGemList / FilterSupport): no item- or tree-granted effects, no legacy gems.
+function handlers.gems()
+	local gems = { }
+	for id, gem in pairs(build.data.gems) do
+		local effect = gem.grantedEffect or { }
+		if not effect.fromItem and not effect.fromTree and not effect.legacy then
+			table.insert(gems, {
+				id = id, name = gem.name, support = isSupport(gem), attr = gemAttr(gem),
+				type = gem.gemType, tags = gem.tagString, maxLevel = gem.naturalMaxLevel,
+				lineage = effect.isLineage or nil,
+			})
+		end
+	end
+	table.sort(gems, function(a, b) return a.name < b.name end)
+	return gems
+end
+
+function handlers.addSkillGroup(args)
+	assert(build.data.gems[args.gemId], "unknown gem")
+	-- as SkillListControl's "New" button, then picking the gem in its first slot
+	local group = { label = "", enabled = true, gemList = { } }
+	table.insert(build.skillsTab.socketGroupList, group)
+	build.skillsTab:SetDisplayGroup(group)
+	build.skillsTab.gemSlots[1].nameSpec.gemChangeFunc(args.gemId, true, false, true)
+	recalc()
+	return summary()
+end
+
+function handlers.removeSkillGroup(args)
+	local index = tonumber(args.group)
+	local group = skillGroup(index)
+	assert(not group.source, "this skill comes from an item and can't be removed")
+	-- as SkillListControl:OnSelDelete, without its confirmation popup (the UI confirms)
+	table.remove(build.skillsTab.socketGroupList, index)
+	if build.skillsTab.displayGroup == group then
+		build.skillsTab:SetDisplayGroup()
+	end
+	if build.mainSocketGroup > index then
+		build.mainSocketGroup = build.mainSocketGroup - 1
+	end
+	if (build.calcsTab.input.skill_number or 1) > index then
+		build.calcsTab.input.skill_number = build.calcsTab.input.skill_number - 1
+	end
+	build.skillsTab:AddUndoState()
 	build.buildFlag = true
 	recalc()
 	return summary()
+end
+
+function handlers.setSkillGroup(args)
+	local group = editGroup(args.group)
+	local c = build.skillsTab.controls
+	if args.enabled ~= nil then setCheckBox(c.groupEnabled, args.enabled, "Enabled") end
+	if args.includeInFullDPS ~= nil then setCheckBox(c.includeInFullDPS, args.includeInFullDPS, "Full DPS") end
+	if args.set1 ~= nil then setCheckBox(c.set1Enabled, args.set1, "Weapon set 1") end
+	if args.set2 ~= nil then setCheckBox(c.set2Enabled, args.set2, "Weapon set 2") end
+	if args.label ~= nil then c.groupLabel:SetText(tostring(args.label), true) end
+	recalc()
+	return summary()
+end
+
+function handlers.addGem(args)
+	local group = editGroup(args.group)
+	assert(build.data.gems[args.gemId], "unknown gem")
+	-- the Skills tab always keeps one empty gem slot after the last gem
+	build.skillsTab.gemSlots[#group.gemList + 1].nameSpec.gemChangeFunc(args.gemId, true, false, true)
+	recalc()
+	return summary()
+end
+
+function handlers.removeGem(args)
+	local group = editGroup(args.group)
+	local slot = gemSlot(group, args.gem)
+	assert(slot.delete:IsEnabled(), "this gem comes from an item and can't be removed")
+	slot.delete.onClick()
+	recalc()
+	return summary()
+end
+
+function handlers.setGem(args)
+	local group = editGroup(args.group)
+	local slot = gemSlot(group, args.gem)
+	if args.level ~= nil then
+		assert(slot.level:IsEnabled(), "this gem's level can't be changed")
+		slot.level:SetText(tostring(math.floor(tonumber(args.level) or 1)), true)
+	end
+	if args.quality ~= nil then
+		assert(slot.quality:IsEnabled(), "this gem's quality can't be changed")
+		slot.quality:SetText(tostring(math.floor(tonumber(args.quality) or 0)), true)
+	end
+	if args.enabled ~= nil then setCheckBox(slot.enabled, args.enabled, "This gem") end
+	recalc()
+	return summary()
+end
+
+-- Gem hover text from PoB's own gem tooltip (Classes/GemTooltip): for a socketed gem it uses the
+-- build's real values (level incl. supports/gear, quality, cost, reservation); for a catalogue gem
+-- (args.gemId) it shows the gem at max level, 0% quality, like the gem picker does.
+local gemTooltipModule = LoadModule("Classes/GemTooltip")
+
+function handlers.gemTooltip(args)
+	local gem
+	if args.group then
+		gem = skillGroup(args.group).gemList[tonumber(args.gem)]
+		assert(gem and gem.gemData, "no such gem")
+	else
+		local data = build.data.gems[args.gemId]
+		assert(data, "unknown gem")
+		gem = { gemData = data, gemId = args.gemId, nameSpec = data.name, level = data.naturalMaxLevel, quality = 0, enabled = true, count = 1 }
+	end
+	local tooltip = new("Tooltip"):Tooltip()
+	gemTooltipModule.AddGemTooltip(tooltip, build, gem, { })
+	local lines = { }
+	for _, line in ipairs(tooltip.lines) do
+		if line.text then
+			-- PoB indents header lines (also after a leading colour code) to make room for its icon
+			local text = line.text:gsub("^%s+", "")
+			text = text:gsub("^(%^x%x%x%x%x%x%x)%s+", "%1"):gsub("^(%^%d)%s+", "%1")
+			table.insert(lines, {
+				text = text,
+				title = (line.size or 0) >= 20 or nil,
+				italic = line.font == "FONTIN ITALIC" or nil,
+			})
+		elseif #lines > 0 and not lines[#lines].sep then
+			table.insert(lines, { sep = true })
+		end
+	end
+	return { lines = lines, lineage = gem.gemData.grantedEffect.isLineage or nil }
+end
+
+-- Main skill: which group and which of its active skills, as the sidebar's first two dropdowns do.
+function handlers.setMainSkill(args)
+	local index = tonumber(args.group or args.index)
+	local group = skillGroup(index)
+	build.mainSocketGroup = index
+	if args.skill then
+		group.mainActiveSkill = tonumber(args.skill)
+	end
+	build.modFlag = true
+	build.buildFlag = true
+	recalc()
+	return summary()
+end
+
+-- Options of the current main skill; same controls as the sidebar, so only shown ones can be set.
+local MAIN_DROPDOWNS = { statSet = "statSet", part = "mainSkillPart", minion = "mainSkillMinion", minionSkill = "mainSkillMinionSkill" }
+local MAIN_COUNTS = { stages = "mainSkillStageCount", mines = "mainSkillMineCount" }
+
+function handlers.setMainSkillOption(args)
+	local c = build.controls
+	if MAIN_DROPDOWNS[args.option] then
+		local ctrl = c[MAIN_DROPDOWNS[args.option]]
+		local i = tonumber(args.value)
+		assert(ctrl:IsShown() and ctrl.list[i], "that option isn't available for this skill")
+		ctrl.selIndex = i
+		ctrl.selFunc(i, ctrl.list[i])
+	elseif MAIN_COUNTS[args.option] then
+		local ctrl = c[MAIN_COUNTS[args.option]]
+		assert(ctrl:IsShown(), "that option isn't available for this skill")
+		ctrl:SetText(tostring(math.max(0, math.floor(tonumber(args.value) or 0))), true)
+	else
+		error("unknown option " .. tostring(args.option))
+	end
+	recalc()
+	return summary()
+end
+
+-- DPS of every enabled group as if it were the main skill, via PoB's calculator override
+-- (the same one Full DPS uses: mainSocketGroup + that group's weapon set). Doesn't change the build.
+function handlers.skillDps()
+	local calcFunc = build.calcsTab:GetMiscCalculator()
+	local result = { }
+	if not calcFunc then return result end
+	for i, group in ipairs(build.skillsTab.socketGroupList) do
+		if group.enabled ~= false and group.displaySkillList and group.displaySkillList[1] then
+			local out = calcFunc({ mainSocketGroup = i, weaponSet = group.usingSkillSet }, false)
+			local dps = out.CombinedDPS or out.TotalDPS
+			if dps and dps > 0 then
+				result[tostring(i)] = dps
+			end
+		end
+	end
+	return result
 end
 
 function handlers.setLevel(args)
