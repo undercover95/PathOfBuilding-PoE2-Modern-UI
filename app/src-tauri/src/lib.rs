@@ -1,3 +1,5 @@
+mod pob_desktop;
+
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
@@ -73,16 +75,15 @@ fn request(sc: &mut Sidecar, cmd: &str, args: Value) -> Result<Value, String> {
     }
 }
 
-/// Forward one command to the PoB bridge. Starts the sidecar on first use and restarts it if it died.
-#[tauri::command]
-async fn pob(state: tauri::State<'_, Pob>, cmd: String, args: Option<Value>) -> Result<Value, String> {
+/// Send one command to the PoB bridge. Starts the sidecar on first use and restarts it if it died.
+async fn call_sidecar(state: &Pob, cmd: String, args: Value) -> Result<Value, String> {
     let slot = state.0.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let mut guard = slot.lock().map_err(|_| "sidecar lock poisoned")?;
         if guard.is_none() {
             *guard = Some(spawn()?);
         }
-        let result = request(guard.as_mut().unwrap(), &cmd, args.unwrap_or(json!({})));
+        let result = request(guard.as_mut().unwrap(), &cmd, args);
         if let Err(e) = &result {
             // Process-level failures leave the pipe in an unknown state: drop it so the next call respawns.
             if e.starts_with("sidecar ") || e.starts_with("bad sidecar") {
@@ -95,12 +96,23 @@ async fn pob(state: tauri::State<'_, Pob>, cmd: String, args: Option<Value>) -> 
     .map_err(|e| e.to_string())?
 }
 
+/// Forward one command from the UI to the PoB bridge.
+#[tauri::command]
+async fn pob(state: tauri::State<'_, Pob>, cmd: String, args: Option<Value>) -> Result<Value, String> {
+    call_sidecar(&state, cmd, args.unwrap_or(json!({}))).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(Pob::default())
-        .invoke_handler(tauri::generate_handler![pob])
+        .manage(pob_desktop::Watching::default())
+        .invoke_handler(tauri::generate_handler![
+            pob,
+            pob_desktop::pob_desktop_status,
+            pob_desktop::pob_desktop_launch
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

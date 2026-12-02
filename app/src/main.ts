@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { TreeView, type TreeData, type TreeState } from "./tree";
 
 type Summary = {
@@ -150,7 +151,58 @@ function call(cmd: string, args?: Record<string, unknown>): Promise<unknown> {
   return p;
 }
 
+/** Import dialog: Rust launches the official Path of Building and watches its Builds folder (pob_desktop.rs). */
+function setupImport() {
+  const dialog = $<HTMLDialogElement>("import-dialog");
+  const pobMessage = (text: string, error = false) => {
+    $("import-pob-message").textContent = text;
+    $("import-pob-message").classList.toggle("error", error);
+  };
+  let pobWaiting = false;
+
+  async function refreshPob() {
+    const s = await invoke<{ exe?: string; buildsDir?: string }>("pob_desktop_status");
+    $<HTMLButtonElement>("import-pob-open").disabled = !s.exe;
+    if (!s.exe) pobMessage("Official Path of Building 2 wasn't found. Install it, or set POB_EXE (see README).", true);
+    else if (!pobWaiting) pobMessage(`Builds are picked up from ${s.buildsDir}`);
+  }
+
+  $("import-pob-open").onclick = async () => {
+    try {
+      await invoke("pob_desktop_launch");
+      pobWaiting = true;
+      pobMessage("Waiting for you to save a build in Path of Building…");
+    } catch (e) {
+      pobMessage(String(e), true);
+    }
+  };
+
+  type PobImport = { ok: boolean; name?: string; summary?: Summary; error?: string };
+  listen<PobImport>("pob-desktop-import", ({ payload }) => {
+    pobWaiting = false;
+    if (payload.ok && payload.summary) {
+      render(payload.summary);
+      statusEl.textContent = `Imported “${payload.name}” from Path of Building`;
+      statusEl.classList.remove("error");
+      dialog.close();
+    } else {
+      pobMessage(payload.error ?? "Import failed.", true);
+      if (!dialog.open) {
+        statusEl.textContent = payload.error ?? "Import failed.";
+        statusEl.classList.add("error");
+      }
+    }
+  });
+
+  $("import-open").onclick = () => {
+    dialog.showModal();
+    refreshPob().catch((e) => pobMessage(String(e), true));
+  };
+  $("import-close").onclick = () => dialog.close();
+}
+
 window.addEventListener("DOMContentLoaded", () => {
+  setupImport();
   treeView = new TreeView($<HTMLCanvasElement>("tree"), $("tree-tooltip"), (node) => {
     const attribute = (document.querySelector('input[name="attribute"]:checked') as HTMLInputElement).value;
     call("toggleNode", { id: node.id, attribute }).catch(() => {});

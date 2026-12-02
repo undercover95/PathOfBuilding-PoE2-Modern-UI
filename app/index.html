@@ -16,6 +16,7 @@
         <span id="points" class="muted"></span>
       </div>
       <div class="actions">
+        <button id="import-open">Import character</button>
         <button id="new-build">New</button>
         <label class="button">Open .xml<input id="open-file" type="file" accept=".xml" hidden /></label>
         <button id="export">Copy XML</button>
@@ -23,6 +24,23 @@
     </header>
 
     <div id="status" role="status">Starting calculation engine…</div>
+
+    <dialog id="import-dialog" aria-labelledby="import-title">
+      <header class="dialog-head">
+        <h2 id="import-title">Import character</h2>
+        <button id="import-close" aria-label="Close">✕</button>
+      </header>
+      <section id="import-pob" aria-label="Import through Path of Building">
+        <ol class="steps">
+          <li>Click <strong>Open Path of Building</strong>. The official app starts.</li>
+          <li>In its <strong>Import/Export Build</strong> tab, sign in to pathofexile.com (first time only), pick your character and import it.</li>
+          <li>Save the build (<kbd>Ctrl</kbd>+<kbd>S</kbd>). It loads here automatically.</li>
+        </ol>
+        <button id="import-pob-open" class="primary">Open Path of Building</button>
+        <p id="import-pob-message" role="status" class="small"></p>
+      </section>
+      <footer class="muted small">This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</footer>
+    </dialog>
 
     <main>
       <aside aria-label="Stats">

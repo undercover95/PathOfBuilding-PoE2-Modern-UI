@@ -46,6 +46,17 @@ This writes PNGs plus a `manifest.json` per tree version: about 350 MB for all f
 cd app && npm install && npm run tauri dev
 ```
 
+## Character import (through official Path of Building)
+
+**Import character → Open Path of Building** starts the official PoB 2 (`app/src-tauri/src/pob_desktop.rs`). In PoB, sign in on its Import/Export Build tab (first time only), import your character, then save with Ctrl+S. The app watches PoB's `Documents\Path of Building (PoE2)\Builds` folder (subfolders too) and loads the saved build automatically.
+
+This app never reads PoB's settings or login token, so it can't skip opening PoB when you're already signed in there. Overrides:
+
+| Variable | Use |
+|---|---|
+| `POB_EXE` | PoB's .exe if not in `%APPDATA%\Path of Building Community (PoE2)` |
+| `POB_BUILDS_DIR` | Builds folder if you changed it inside PoB |
+
 ## Test the sidecar without the UI
 
 Run from `vendor/PathOfBuilding-PoE2/src`. Each request line gets one response line:
