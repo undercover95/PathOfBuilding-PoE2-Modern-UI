@@ -63,51 +63,106 @@ end
 -- Build:AddDisplayStatList runs on one display-stat definition at a time, so PoB's conditions
 -- (hidden when zero, attack vs spell variants) and colours (e.g. uncapped resistances) still apply.
 local CHARACTER_STATS = {
+	"FullDPS",
 	"Life", "EnergyShield", "Mana", "Spirit", "SpiritUnreserved", "Ward",
 	"FireResist", "ColdResist", "LightningResist", "ChaosResist",
-	"Evasion", "Armour", "TotalEHP", "EffectiveMovementSpeedMod",
+	"Evasion", "Armour", "TotalEHP", "NetLifeRegen", "EffectiveMovementSpeedMod",
 	"Str", "Dex", "Int",
 }
 local MAIN_SKILL_STATS = {
 	"CombinedDPS", "TotalDPS", "TotalDot", "AverageHit", "Speed",
 	"PreEffectiveCritChance", "CritMultiplier", "HitChance",
+	"Cooldown", "AreaOfEffectRadiusMetres",
+	"WarcryCastTime", "ChannelTime", "TrapThrowingTime", "TrapCooldown", "MineLayingTime", "TotemPlacementTime",
+	"FiringRate", "ReloadTime", "SealCooldown", "SealMax", "TimeMaxSeals", "ActiveMinionLimit",
 	"ManaCost", "ManaPerSecondCost", "LifeCost", "ESCost",
-	"FullDPS",
+}
+-- Skill stats PoB's Calcs tab shows but its sidebar list leaves out (BuildDisplayStats.lua comments them
+-- out); labels and formats copied from CalcSections.lua so PoB still does the formatting.
+local SKILL_INFO_STATS = {
+	{ stat = "Duration", label = "Skill Duration", fmt = ".2fs", flag = "duration" },
+	{ stat = "ProjectileCount", label = "Projectile Count", fmt = "d", flag = "projectile" },
+	-- these output raw text ("Cannot chain", "All targets") when the count doesn't apply, so read them as-is
+	{ stat = "ChainMaxString", label = "Max Chain Count", raw = true },
+	{ stat = "PierceCountString", label = "Pierce Count", raw = true },
+	{ stat = "ForkCountString", label = "Fork Count", raw = true },
+	{ stat = "SplitCountString", label = "Split Count", raw = true },
 }
 -- What the passive tree alone contributes (Calcs.lua: output["Spec:*"], summed with source = "Tree").
 local TREE_STATS = {
 	"Spec:LifeInc", "Spec:ManaInc", "Spec:EnergyShieldInc", "Spec:EvasionInc", "Spec:ArmourInc",
 }
 
--- First definition of `key` that PoB would show for this actor, as { key, label, value, over } (colour codes kept).
-local function displayStat(key, actor)
+-- Rows of the given display-stat definitions for one actor, as { key, label, value, over } (colour codes kept).
+local function statRows(statList, actor, actorName)
 	local box = build.controls.statBox
 	local saved = box.list
-	local found
-	for _, statData in ipairs(build.displayStats) do
-		if statData.stat == key and not statData.childStat then
-			box.list = { }
-			local ok = pcall(build.AddDisplayStatList, build, { statData }, actor, "player")
-			local row = ok and box.list[1]
-			if row and row[1] then
-				-- Build:FormatStat appends the over-cap part itself ("75%^x808080 (+10%)"); split it off so
-				-- the UI can show it smaller, which a narrow stat tile needs.
-				local value, over = row[2]:match("^(.-)%^x808080%s*(.*)$")
-				found = { key = key, label = row[1], value = value or row[2], over = over ~= "" and over or nil }
-				break
-			end
+	box.list = { }
+	local rows = { }
+	for _, statData in ipairs(statList) do
+		local ok = pcall(build.AddDisplayStatList, build, { statData }, actor, actorName or "player")
+		local row = ok and box.list[1]
+		if row and row[1] then
+			-- Build:FormatStat appends the over-cap part itself ("75%^x808080 (+10%)"); split it off so
+			-- the UI can show it smaller, which a narrow stat tile needs.
+			local value, over = row[2]:match("^(.-)%^x808080%s*(.*)$")
+			rows[#rows + 1] = { key = statData.stat, label = row[1], value = value or row[2], over = over ~= "" and over or nil }
+			box.list = { } -- AddDisplayStatList appends; keep only this definition's row
 		end
 	end
 	box.list = saved
-	return found
+	return rows
 end
 
-local function pickStats(keys)
-	local env = build.calcsTab.mainEnv
+-- Stats whose output is already text (or "Cannot ..."), which FormatStat can't handle.
+local function rawStat(statData, actor)
+	local value = actor.output[statData.stat]
+	if value == nil then return nil end
+	if type(value) == "number" and value == 0 then return nil end
+	if type(value) == "string" and not (tonumber(value) and tonumber(value) > 0) then return nil end
+	return { key = statData.stat, label = "^7" .. statData.label .. ":", value = "^7" .. tostring(value) }
+end
+
+-- When a minion skill is main, PoB's sidebar shows the minion's own stats; the app takes the handful
+-- that answer "what does my minion do", from PoB's minionDisplayStats definitions.
+local MINION_STATS = { "AverageDamage", "Speed", "TotalDPS", "TotalDot", "Life" }
+
+-- First definition of `key` that PoB would show for this actor, as { key, label, value, over } (colour codes kept).
+local function displayStatIn(statList, key, actor, actorName)
+	for _, statData in ipairs(statList) do
+		if statData.stat == key and not statData.childStat then
+			local row = statRows({ statData }, actor, actorName)[1]
+			if row then return row end
+		end
+	end
+end
+
+local function pickStats(keys, actor)
 	local out = { }
-	if not (env and env.player) then return out end
+	if not (actor) then return out end
 	for _, key in ipairs(keys) do
-		table.insert(out, displayStat(key, env.player))
+		local row = displayStatIn(build.displayStats, key, actor, "player")
+		if row then table.insert(out, row) end
+	end
+	return out
+end
+
+local function pickSkillInfo(actor)
+	local out = { }
+	for _, statData in ipairs(SKILL_INFO_STATS) do
+		local row = statData.raw and rawStat(statData, actor) or statRows({ statData }, actor)[1]
+		if row then table.insert(out, row) end
+	end
+	return out
+end
+
+local function pickMinionStats()
+	local env = build.calcsTab.mainEnv
+	if not (env and env.minion) then return nil end
+	local out = { }
+	for _, key in ipairs(MINION_STATS) do
+		local row = displayStatIn(build.minionDisplayStats, key, env.minion, "minion")
+		if row then table.insert(out, row) end
 	end
 	return out
 end
@@ -171,6 +226,11 @@ local function summary()
 		minionSkill = dropdownState(c.mainSkillMinionSkill),
 	}
 	local out = build.calcsTab.mainOutput or { }
+	local player = build.calcsTab.mainEnv and build.calcsTab.mainEnv.player
+	local mainSkillStats = pickStats(MAIN_SKILL_STATS, player)
+	if player then
+		for _, row in ipairs(pickSkillInfo(player)) do table.insert(mainSkillStats, row) end
+	end
 
 	local spec = build.spec
 	local alloc, overrides = { }, { }
@@ -196,9 +256,10 @@ local function summary()
 		className = build.spec.curClassName,
 		ascendClassName = build.spec.curAscendClassName,
 		level = build.characterLevel,
-		character = pickStats(CHARACTER_STATS),
-		mainSkillStats = pickStats(MAIN_SKILL_STATS),
-		treeStats = pickStats(TREE_STATS),
+		character = pickStats(CHARACTER_STATS, player),
+		mainSkillStats = mainSkillStats,
+		minionStats = pickMinionStats(),
+		treeStats = pickStats(TREE_STATS, player),
 		warnings = build.controls.warnings.lines,
 		items = items,
 		skills = skills,

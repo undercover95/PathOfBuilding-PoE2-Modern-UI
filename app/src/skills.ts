@@ -181,6 +181,7 @@ export class SkillsView {
   private groups: SkillGroup[] = [];
   private main?: MainSkill;
   private mainStats: StatRow[] = [];
+  private minionStats: StatRow[] = [];
   private dps: Record<string, number> = {};
   private catalog?: CatalogGem[];
   private caption = new Caption();
@@ -205,10 +206,11 @@ export class SkillsView {
     return p;
   }
 
-  render(groups: SkillGroup[], main: MainSkill, mainStats: StatRow[]) {
+  render(groups: SkillGroup[], main: MainSkill, mainStats: StatRow[], minionStats: StatRow[] = []) {
     this.groups = groups;
     this.main = main;
     this.mainStats = mainStats;
+    this.minionStats = minionStats;
     this.tips.clear();
     this.draw();
     this.scheduleDps();
@@ -269,23 +271,30 @@ export class SkillsView {
 
     const chip = (label: string, on: boolean, title: string, onclick: () => void, extra = "") =>
       h("button", { type: "button", className: `chip${on ? " on" : ""}${extra}`, textContent: label, title, ariaPressed: String(on), onclick });
+    const onOff = chip(g.enabled ? "On" : "Off", g.enabled, "Enable or disable this skill", () => this.call("setSkillGroup", { group: g.index, enabled: !g.enabled }));
+    // the "from item" note replaces the remove button, so it lives with it
+    const remove = g.source
+      ? h("span", { className: "muted small source" }, "From item")
+      : chip("✕", false, "Remove skill", () => {
+          if (confirm(`Remove ${title}?`)) this.call("removeSkillGroup", { group: g.index });
+        }, " danger");
+    // on/off + remove belong to the skill itself; the set chips say where it's equipped
     const actions = h(
       "div",
       { className: "row-actions" },
-      chip(g.main ? "★ Main" : "☆ Main", g.main, "Make this the main skill: its options and stats appear here", () => this.call("setMainSkill", { group: g.index })),
-      chip(g.enabled ? "On" : "Off", g.enabled, "Enable or disable this skill", () => this.call("setSkillGroup", { group: g.index, enabled: !g.enabled })),
-      chip("Set I", g.set1, "Use with weapon set I", () => this.call("setSkillGroup", { group: g.index, set1: !g.set1 })),
-      chip("Set II", g.set2, "Use with weapon set II", () => this.call("setSkillGroup", { group: g.index, set2: !g.set2 })),
-      g.source
-        ? h("span", { className: "muted small source" }, "From item")
-        : chip("✕", false, "Remove skill", () => {
-            if (confirm(`Remove ${title}?`)) this.call("removeSkillGroup", { group: g.index });
-          }, " danger"),
+      h("div", { className: "action-group" }, onOff, remove),
+      h(
+        "div",
+        { className: "action-group" },
+        chip("Set I", g.set1, "Use with weapon set I", () => this.call("setSkillGroup", { group: g.index, set1: !g.set1 })),
+        chip("Set II", g.set2, "Use with weapon set II", () => this.call("setSkillGroup", { group: g.index, set2: !g.set2 })),
+      ),
     );
 
-    return h(
+    // Clicking anywhere on the card (not one of its buttons) makes this the main skill.
+    const row = h(
       "div",
-      { className: `skill-row${g.main ? " main" : ""}${g.enabled ? "" : " off"}` },
+      { className: `skill-row${g.main ? " main" : ""}${g.enabled ? "" : " off"}`, title: g.main ? "" : "Click to make this the main skill" },
       tile,
       h(
         "div",
@@ -298,9 +307,14 @@ export class SkillsView {
         ),
         sockets,
         actions,
-        g.main && this.main ? mainDetail(g, this.main, this.mainStats, this.call) : null,
+        g.main && this.main ? mainDetail(g, this.main, this.mainStats, this.minionStats, this.call) : null,
       ),
     );
+    row.onclick = (e) => {
+      if (g.main || (e.target as HTMLElement).closest("button, select, input")) return;
+      this.call("setMainSkill", { group: g.index });
+    };
+    return row;
   }
 
   private captionFor(el: HTMLElement, gem: Gem | undefined, g: SkillGroup) {
@@ -404,11 +418,56 @@ export class SkillsView {
 /** A PoB stat already formatted by PoB (label/value keep its colour codes). */
 export type StatRow = { key: string; label: string; value: string; over?: string };
 
+/** Hover text for a main-skill stat tile: a one-line explanation of what the number is. */
+const STAT_HELP: Record<string, string> = {
+  CombinedDPS: "All damage from this skill per second: hits plus damage over time.",
+  TotalDPS: "Damage per second from hits.",
+  TotalDot: "Damage over time per second.",
+  AverageHit: "Average damage of one hit.",
+  Speed: "Uses (or hits) per second.",
+  PreEffectiveCritChance: "Chance for a hit to crit, before hit chance is applied.",
+  CritMultiplier: "Extra damage dealt by a critical hit.",
+  HitChance: "Chance for an attack to hit.",
+  Cooldown: "Time before the skill can be used again.",
+  AreaOfEffectRadiusMetres: "Radius of the skill's area of effect, in metres.",
+  WarcryCastTime: "Time to use the warcry.",
+  ChannelTime: "Time spent channelling before release.",
+  TrapThrowingTime: "Time to throw a trap.",
+  TrapCooldown: "Time between trap throws.",
+  MineLayingTime: "Time to throw a mine.",
+  TotemPlacementTime: "Time to place a totem.",
+  FiringRate: "Shots fired per second.",
+  ReloadTime: "Time to reload after firing.",
+  SealCooldown: "Time to gain one seal.",
+  SealMax: "Maximum number of seals stored.",
+  TimeMaxSeals: "Time to gain the maximum number of seals.",
+  ActiveMinionLimit: "How many of these minions can be active at once.",
+  ManaCost: "Mana spent per use.",
+  ManaPerSecondCost: "Mana spent per second at the current use rate.",
+  LifeCost: "Life spent per use.",
+  ESCost: "Energy shield spent per use.",
+  Duration: "How long the skill or its effect lasts.",
+  ProjectileCount: "Projectiles created per use.",
+  ChainMaxString: "Times a projectile can chain to another enemy.",
+  PierceCountString: "Enemies a projectile can pierce.",
+  ForkCountString: "Times a projectile can fork.",
+  SplitCountString: "Projectiles that split off on hit.",
+  AverageDamage: "Average damage of one minion hit.",
+  Life: "Maximum life of the minion.",
+};
+
+/** A minion row can share a key with a player stat but mean the minion's version of it. */
+const MINION_HELP: Record<string, string> = {
+  Speed: "How often the minion attacks or casts per second.",
+  TotalDPS: "Damage per second from the minion's hits.",
+  TotalDot: "The minion's damage over time per second.",
+};
+
 /**
  * Expanded part of the main skill's row: which of the group's active skills to calculate, the options
  * PoB shows for it (mode, part, stages, mines, minion), and its key numbers.
  */
-function mainDetail(g: SkillGroup, main: MainSkill, stats: StatRow[], call: Call) {
+function mainDetail(g: SkillGroup, main: MainSkill, stats: StatRow[], minionStats: StatRow[], call: Call) {
   const field = (label: string, control: Node) => h("div", { className: "main-field" }, h("span", { className: "muted small" }, label), control);
   const choice = (label: string, set: (i: number) => void, d?: Dropdown) => {
     if (!d || d.options.length < 2) return null;
@@ -442,13 +501,19 @@ function mainDetail(g: SkillGroup, main: MainSkill, stats: StatRow[], call: Call
   ].filter((x): x is HTMLDivElement => !!x);
 
   const grid = h("dl", { className: "main-stats" });
-  for (const st of stats) {
-    grid.append(h("div", {}, h("dt", {}, colored(st.label.replace(/:$/, ""))), h("dd", {}, colored(st.value))));
+  const addStat = (st: StatRow, minion = false) => {
+    const help = (minion && MINION_HELP[st.key]) || STAT_HELP[st.key];
+    grid.append(h("div", help ? { title: help } : {}, h("dt", {}, colored(st.label.replace(/:$/, ""))), h("dd", {}, colored(st.value))));
+  };
+  for (const st of stats) addStat(st);
+  if (minionStats.length) {
+    grid.append(h("div", { className: "stat-section" }, "Minion"));
+    for (const st of minionStats) addStat(st, true);
   }
   return h(
     "div",
     { className: "main-detail" },
     options.length ? h("div", { className: "main-options" }, ...options) : null,
-    stats.length ? grid : h("p", { className: "muted small" }, "PoB calculates no damage for this skill."),
+    stats.length || minionStats.length ? grid : h("p", { className: "muted small" }, "PoB calculates no damage for this skill."),
   );
 }

@@ -11,6 +11,7 @@ type Summary = {
   level: number;
   character: StatRow[];
   mainSkillStats: StatRow[];
+  minionStats?: StatRow[];
   treeStats: StatRow[];
   warnings: string[];
   items: { slot: string; name: string; rarity: string }[];
@@ -62,7 +63,12 @@ function renderCharacter(rows: StatRow[]) {
   root.replaceChildren();
 
   const cards = el("div", "char-cards");
-  const card = (label: string, ...value: (Node | string)[]) => cards.append(el("div", "char-card", el("span", "muted small", label), el("strong", "", ...value)));
+  const card = (label: string, ...value: (Node | string)[]) => {
+    const c = el("div", "char-card", el("span", "muted small", label), el("strong", "", ...value));
+    cards.append(c);
+    return c;
+  };
+  if (stat("FullDPS")) card("Full DPS", value("FullDPS")).title = "Damage per second of every skill in the build";
   for (const [key, label] of [["Life", "Life"], ["EnergyShield", "Energy shield"], ["Mana", "Mana"], ["Ward", "Runic ward"]]) {
     if (stat(key)) card(label, value(key));
   }
@@ -82,7 +88,7 @@ function renderCharacter(rows: StatRow[]) {
   root.append(el("h3", "", "Resistances"), res);
 
   const list = el("dl", "char-list");
-  for (const [key, label] of [["Evasion", "Evasion"], ["Armour", "Armour"], ["TotalEHP", "Effective HP"], ["EffectiveMovementSpeedMod", "Movement speed"]]) {
+  for (const [key, label] of [["Evasion", "Evasion"], ["Armour", "Armour"], ["TotalEHP", "Effective HP"], ["NetLifeRegen", "Net life recovery"], ["EffectiveMovementSpeedMod", "Movement speed"]]) {
     if (stat(key)) list.append(el("dt", "", label), el("dd", "", value(key)));
   }
   if (stat("Str") || stat("Dex") || stat("Int")) {
@@ -155,7 +161,7 @@ function render(s: Summary) {
     ...s.warnings.map((w) => Object.assign(document.createElement("li"), { textContent: w })),
   );
 
-  skillsView.render(s.skills, s.mainSkill, s.mainSkillStats);
+  skillsView.render(s.skills, s.mainSkill, s.mainSkillStats, s.minionStats);
 
   const items = $("items");
   items.replaceChildren();

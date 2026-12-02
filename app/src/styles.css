@@ -104,6 +104,8 @@ select { font: inherit; color: var(--text); background: var(--panel-2); border: 
 .skills-view { max-width: 760px; margin: 0 auto; padding: 16px; display: grid; gap: 8px; }
 .skill-row { display: grid; grid-template-columns: 64px 1fr; gap: 12px; padding: 10px; border: 1px solid #2c2a25; border-radius: 6px; background: linear-gradient(#17161a, #121115); }
 .skill-row.main { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(200, 164, 90, .25) inset; }
+.skill-row:not(.main) { cursor: pointer; }
+.skill-row:not(.main):hover { border-color: #4a4438; }
 .skill-row.off { opacity: .55; }
 .skill-tile { width: 64px; height: 64px; padding: 0; border-radius: 4px; border: 2px solid #3a362e; font: 600 20px/1 Georgia, serif; color: #f2e6c8; letter-spacing: .04em; background: #24222a; }
 .skill-tile.str { background: radial-gradient(circle at 35% 30%, #6e2a25, #2a1311); }
@@ -123,7 +125,9 @@ select { font: inherit; color: var(--text); background: var(--panel-2); border: 
 .socket.empty:hover { color: var(--accent); }
 .socket.error { border-color: var(--danger); }
 .skill-tile:hover, .socket:hover { border-color: var(--accent); }
-.row-actions { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.row-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.action-group { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.action-group + .action-group { padding-left: 12px; border-left: 1px solid #2c2a25; }
 .chip { padding: 2px 8px; font-size: 11px; border-radius: 10px; background: transparent; color: var(--muted); }
 .chip.on { color: #111; background: var(--accent); border-color: var(--accent); }
 .chip.danger:hover { color: var(--danger); border-color: var(--danger); }
@@ -192,5 +196,6 @@ select { font: inherit; color: var(--text); background: var(--panel-2); border: 
 .main-options .segmented-buttons { min-width: 240px; }
 .main-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px; margin: 0; }
 .main-stats > div { padding: 6px 8px; border-radius: 4px; background: #0d0c0f; border: 1px solid #2c2a25; }
+.main-stats > .stat-section { grid-column: 1 / -1; padding: 2px 0 0; background: none; border: 0; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
 .main-stats dt { font-size: 11px; color: var(--muted); }
 .main-stats dd { margin: 0; font-size: 15px; font-variant-numeric: tabular-nums; }
