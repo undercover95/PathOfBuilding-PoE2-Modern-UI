@@ -144,6 +144,7 @@ pub fn run() {
             load_current_build,
             save_current_build,
             pob_desktop::pob_desktop_status,
+            pob_desktop::pob_desktop_run,
             pob_desktop::pob_desktop_launch
         ])
         .run(tauri::generate_context!())

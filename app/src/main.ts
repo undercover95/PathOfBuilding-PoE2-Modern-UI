@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { TreeView, type TreeData, type TreeState } from "./tree";
-import { colored } from "./pobtext";
+import { colored, stripCodes } from "./pobtext";
 import { SkillsView, type SkillGroup, type MainSkill, type StatRow } from "./skills";
 
 type Summary = {
@@ -11,6 +11,7 @@ type Summary = {
   level: number;
   character: StatRow[];
   mainSkillStats: StatRow[];
+  treeStats: StatRow[];
   warnings: string[];
   items: { slot: string; name: string; rarity: string }[];
   skills: SkillGroup[];
@@ -90,6 +91,21 @@ function renderCharacter(rows: StatRow[]) {
   root.append(el("h3", "", "Defence"), list);
 }
 
+/** What the passive tree alone contributes, from PoB's tree-only output stats (zeros are hidden by PoB). */
+function renderTreeStats(rows: StatRow[]) {
+  const root = $("tree-stats");
+  root.replaceChildren(
+    ...(rows.length
+      ? [
+          el("h3", "", "From the tree"),
+          ...rows.map((r) =>
+            el("div", "stat", el("span", "muted small", stripCodes(r.label).replace(/:\s*$/, "")), el("strong", "", colored(r.value))),
+          ),
+        ]
+      : []),
+  );
+}
+
 // ---- The current build survives restarts: saved (debounced) after every change, restored on start.
 let restored = false; // no saving until the saved build has been loaded, so startup can't overwrite it
 let saveTimer = 0;
@@ -133,6 +149,7 @@ function render(s: Summary) {
   treeView.setState(s.tree);
 
   renderCharacter(s.character);
+  renderTreeStats(s.treeStats);
 
   $("warnings").replaceChildren(
     ...s.warnings.map((w) => Object.assign(document.createElement("li"), { textContent: w })),
@@ -271,6 +288,11 @@ window.addEventListener("DOMContentLoaded", () => {
   restoreBuild();
 
   $("new-build").onclick = () => call("newBuild").catch(() => {});
+  $("open-pob").onclick = () =>
+    invoke("pob_desktop_run").catch((e) => {
+      statusEl.textContent = String(e);
+      statusEl.classList.add("error");
+    });
 
   $<HTMLInputElement>("open-file").onchange = async (e) => {
     const input = e.target as HTMLInputElement;

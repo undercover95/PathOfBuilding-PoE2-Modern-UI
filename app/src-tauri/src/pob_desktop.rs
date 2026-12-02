@@ -47,15 +47,25 @@ pub fn pob_desktop_status(app: AppHandle) -> Value {
     })
 }
 
+fn start_pob() -> Result<Child, String> {
+    let exe = exe().ok_or("Official Path of Building 2 wasn't found. Install it, or set POB_EXE to its .exe.")?;
+    Command::new(&exe)
+        .current_dir(exe.parent().unwrap())
+        .spawn()
+        .map_err(|e| format!("Couldn't start Path of Building: {e}"))
+}
+
+/// Just start official PoB (for comparing against it); no build watching.
+#[tauri::command]
+pub fn pob_desktop_run() -> Result<(), String> {
+    start_pob().map(|_| ())
+}
+
 /// Start official PoB and watch for a build saved after this moment.
 #[tauri::command]
 pub fn pob_desktop_launch(app: AppHandle, watching: tauri::State<'_, Watching>) -> Result<(), String> {
-    let exe = exe().ok_or("Official Path of Building 2 wasn't found. Install it, or set POB_EXE to its .exe.")?;
     let dir = builds_dir(&app)?;
-    let child = Command::new(&exe)
-        .current_dir(exe.parent().unwrap())
-        .spawn()
-        .map_err(|e| format!("Couldn't start Path of Building: {e}"))?;
+    let child = start_pob()?;
     if watching.0.swap(true, Ordering::SeqCst) {
         return Ok(()); // already watching from an earlier click; the new PoB window saves to the same folder
     }

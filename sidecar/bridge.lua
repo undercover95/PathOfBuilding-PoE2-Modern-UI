@@ -68,6 +68,10 @@ local MAIN_SKILL_STATS = {
 	"PreEffectiveCritChance", "CritMultiplier", "HitChance",
 	"ManaCost", "ManaPerSecondCost", "LifeCost", "ESCost",
 }
+-- What the passive tree alone contributes (Calcs.lua: output["Spec:*"], summed with source = "Tree").
+local TREE_STATS = {
+	"Spec:LifeInc", "Spec:ManaInc", "Spec:EnergyShieldInc", "Spec:EvasionInc", "Spec:ArmourInc",
+}
 
 -- First definition of `key` that PoB would show for this actor, as { key, label, value, over } (colour codes kept).
 local function displayStat(key, actor)
@@ -189,6 +193,7 @@ local function summary()
 		level = build.characterLevel,
 		character = pickStats(CHARACTER_STATS),
 		mainSkillStats = pickStats(MAIN_SKILL_STATS),
+		treeStats = pickStats(TREE_STATS),
 		warnings = build.controls.warnings.lines,
 		items = items,
 		skills = skills,
