@@ -2,19 +2,19 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { TreeView, type TreeData, type TreeState } from "./tree";
 import { colored } from "./pobtext";
-import { SkillsView, renderMainSkill, type SkillGroup, type MainSkill } from "./skills";
+import { SkillsView, type SkillGroup, type MainSkill, type StatRow } from "./skills";
 
 type Summary = {
   tree: TreeState;
   className: string;
   ascendClassName: string;
   level: number;
-  stats: { label: string; value?: string }[];
+  character: StatRow[];
+  mainSkillStats: StatRow[];
   warnings: string[];
   items: { slot: string; name: string; rarity: string }[];
   skills: SkillGroup[];
   mainSkill: MainSkill;
-  spirit?: { total: number; unreserved: number };
 };
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -42,8 +42,81 @@ function renderClassSelects() {
   $("ascendancy").replaceChildren(...(cls?.ascendancies ?? []).map((a) => option(a.id, a.name, a.id === t.ascendClassId)));
 }
 
+/** Element builder for the sidebar; text is always set as textContent or PoB-coloured spans. */
+function el(tag: string, className: string, ...children: (Node | string)[]) {
+  const e = document.createElement(tag);
+  e.className = className;
+  e.append(...children);
+  return e;
+}
+
+/**
+ * Slim character sidebar: resources, resistances, a few defences and attributes.
+ * Values are PoB-formatted (and coloured, e.g. uncapped resistances); a stat PoB hides (zero) is skipped.
+ */
+function renderCharacter(rows: StatRow[]) {
+  const stat = (key: string) => rows.find((r) => r.key === key);
+  const value = (key: string) => colored(stat(key)?.value ?? "");
+  const root = $("character");
+  root.replaceChildren();
+
+  const cards = el("div", "char-cards");
+  const card = (label: string, ...value: (Node | string)[]) => cards.append(el("div", "char-card", el("span", "muted small", label), el("strong", "", ...value)));
+  for (const [key, label] of [["Life", "Life"], ["EnergyShield", "Energy shield"], ["Mana", "Mana"], ["Ward", "Runic ward"]]) {
+    if (stat(key)) card(label, value(key));
+  }
+  if (stat("Spirit")) {
+    // unreserved / total; PoB hides "unreserved" when nothing is reserved
+    card("Spirit", stat("SpiritUnreserved") ? value("SpiritUnreserved") : value("Spirit"), " / ", value("Spirit"));
+  }
+  root.append(cards);
+
+  const res = el("div", "char-res");
+  for (const [key, cls, label] of [["FireResist", "fire", "Fire"], ["ColdResist", "cold", "Cold"], ["LightningResist", "lightning", "Lightning"], ["ChaosResist", "chaos", "Chaos"]]) {
+    const r = el("div", `res ${cls}`, el("span", "small", label), el("strong", "", value(key)));
+    r.title = `${label} resistance`;
+    res.append(r);
+  }
+  root.append(el("h3", "", "Resistances"), res);
+
+  const list = el("dl", "char-list");
+  for (const [key, label] of [["Evasion", "Evasion"], ["Armour", "Armour"], ["TotalEHP", "Effective HP"], ["EffectiveMovementSpeedMod", "Movement speed"]]) {
+    if (stat(key)) list.append(el("dt", "", label), el("dd", "", value(key)));
+  }
+  if (stat("Str") || stat("Dex") || stat("Int")) {
+    list.append(el("dt", "", "Str / Dex / Int"), el("dd", "", value("Str"), " / ", value("Dex"), " / ", value("Int")));
+  }
+  root.append(el("h3", "", "Defence"), list);
+}
+
+// ---- The current build survives restarts: saved (debounced) after every change, restored on start.
+let restored = false; // no saving until the saved build has been loaded, so startup can't overwrite it
+let saveTimer = 0;
+
+function scheduleSave() {
+  if (!restored) return;
+  clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(() => {
+    call("exportXml", undefined, true)
+      .then((xml) => invoke("save_current_build", { xml }))
+      .catch((e) => console.warn("autosave failed:", e));
+  }, 1000);
+}
+
+async function restoreBuild() {
+  const saved = await invoke<string | null>("load_current_build").catch(() => null);
+  try {
+    if (saved) await call("loadXml", { xml: saved, name: "" });
+    else await call("summary");
+  } catch {
+    await call("summary").catch(() => {}); // a damaged save shouldn't block the app; start empty
+  }
+  restored = true;
+}
+
 function render(s: Summary) {
   current = s;
+  scheduleSave();
   $<HTMLInputElement>("level").value = String(s.level);
   $("points").textContent = `${s.tree.used} passives · ${s.tree.ascUsed} ascendancy`;
   if (s.tree.version !== treeVersion) {
@@ -58,26 +131,13 @@ function render(s: Summary) {
   renderClassSelects();
   treeView.setState(s.tree);
 
-  const stats = $("stats");
-  stats.replaceChildren();
-  for (const row of s.stats) {
-    if (!row.label) {
-      stats.append(Object.assign(document.createElement("div"), { className: "spacer" }));
-      continue;
-    }
-    const dt = document.createElement("dt");
-    dt.append(colored(row.label.replace(/:$/, "")));
-    const dd = document.createElement("dd");
-    dd.append(colored(row.value ?? ""));
-    stats.append(dt, dd);
-  }
+  renderCharacter(s.character);
 
   $("warnings").replaceChildren(
     ...s.warnings.map((w) => Object.assign(document.createElement("li"), { textContent: w })),
   );
 
-  skillsView.render(s.skills, s.spirit);
-  renderMainSkill($("main-skill"), s.skills, s.mainSkill, call);
+  skillsView.render(s.skills, s.mainSkill, s.mainSkillStats);
 
   const items = $("items");
   items.replaceChildren();
@@ -107,7 +167,7 @@ function call(cmd: string, args?: Record<string, unknown>, quiet = false): Promi
     try {
       const t = performance.now();
       const result = await invoke("pob", { cmd, args });
-      if (result && typeof result === "object" && "stats" in result) render(result as Summary);
+      if (result && typeof result === "object" && "character" in result) render(result as Summary);
       if (!quiet) {
         statusEl.textContent = `Ready · ${cmd} took ${Math.round(performance.now() - t)} ms`;
         statusEl.classList.remove("error");
@@ -178,9 +238,9 @@ function setupImport() {
 
 window.addEventListener("DOMContentLoaded", () => {
   setupImport();
+  // attribute nodes get PoB's default attribute (Strength), as when no attribute hotkey is held
   treeView = new TreeView($<HTMLCanvasElement>("tree"), $("tree-tooltip"), (node) => {
-    const attribute = (document.querySelector('input[name="attribute"]:checked') as HTMLInputElement).value;
-    call("toggleNode", { id: node.id, attribute }).catch(() => {});
+    call("toggleNode", { id: node.id }).catch(() => {});
   });
   $("fit-tree").onclick = () => treeView.fit();
   skillsView = new SkillsView($("skills-view"), call);
@@ -207,7 +267,7 @@ window.addEventListener("DOMContentLoaded", () => {
   $<HTMLSelectElement>("ascendancy").onchange = (e) =>
     call("setAscendancy", { ascendClassId: Number((e.target as HTMLSelectElement).value) }).catch(() => {});
 
-  call("summary").catch(() => {});
+  restoreBuild();
 
   $("new-build").onclick = () => call("newBuild").catch(() => {});
 

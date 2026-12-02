@@ -180,7 +180,8 @@ function stepper(value: number, min: number, max: number, onChange: (v: number) 
 
 export class SkillsView {
   private groups: SkillGroup[] = [];
-  private spirit?: { total: number; unreserved: number };
+  private main?: MainSkill;
+  private mainStats: StatRow[] = [];
   private dps: Record<string, number> = {};
   private catalog?: CatalogGem[];
   private caption = new Caption();
@@ -205,9 +206,10 @@ export class SkillsView {
     return p;
   }
 
-  render(groups: SkillGroup[], spirit?: { total: number; unreserved: number }) {
+  render(groups: SkillGroup[], main: MainSkill, mainStats: StatRow[]) {
     this.groups = groups;
-    this.spirit = spirit;
+    this.main = main;
+    this.mainStats = mainStats;
     this.tips.clear();
     this.draw();
     this.scheduleDps();
@@ -235,14 +237,10 @@ export class SkillsView {
 
   private draw() {
     this.caption.hide();
-    const spirit = this.spirit
-      ? h("div", { className: "spirit" }, h("strong", {}, String(this.spirit.unreserved)), ` / ${this.spirit.total} spirit`)
-      : null;
     const rows = this.groups.map((g) => this.row(g));
     const add = h("button", { type: "button", className: "add-skill", textContent: "+ Add skill" });
     add.onclick = () => this.openSearch(add, false, (gem) => this.call("addSkillGroup", { gemId: gem.id }));
     this.root.replaceChildren(
-      ...(spirit ? [spirit] : []),
       ...(rows.length ? rows : [h("p", { className: "muted" }, "No skills yet. Add one, or import a character.")]),
       add,
     );
@@ -302,6 +300,7 @@ export class SkillsView {
         ),
         sockets,
         actions,
+        g.main && this.main ? mainDetail(g, this.main, this.mainStats, this.call) : null,
       ),
     );
   }
@@ -404,31 +403,17 @@ export class SkillsView {
   }
 }
 
-/** Sidebar main-skill panel: one picker for every active skill, plus only the options PoB shows for it. */
-export function renderMainSkill(root: HTMLElement, groups: SkillGroup[], main: MainSkill, call: Call) {
-  const select = h("select", { id: "main-skill-select", ariaLabel: "Main skill" });
-  const counts = new Map<string, number>();
-  for (const g of groups) for (const name of g.activeSkills) counts.set(name, (counts.get(name) ?? 0) + 1);
-  for (const g of groups) {
-    if (!g.enabled && !g.main) continue;
-    const names = g.activeSkills.length ? g.activeSkills : [stripCodes(g.label)];
-    names.forEach((name, i) => {
-      const label = stripCodes(name) + ((counts.get(name) ?? 0) > 1 ? ` (skill ${g.index})` : "") + (g.source ? " · item" : "");
-      const o = new Option(label, `${g.index}:${i + 1}`);
-      o.selected = g.index === main.group && i + 1 === (g.mainActiveSkill || 1);
-      select.append(o);
-    });
-  }
-  if (!select.options.length) select.append(new Option("No skills yet", ""));
-  select.onchange = () => {
-    const [group, skill] = select.value.split(":").map(Number);
-    if (group) call("setMainSkill", { group, skill });
-  };
+/** A PoB stat already formatted by PoB (label/value keep its colour codes). */
+export type StatRow = { key: string; label: string; value: string };
 
+/**
+ * Expanded part of the main skill's row: which of the group's active skills to calculate, the options
+ * PoB shows for it (mode, part, stages, mines, minion), and its key numbers.
+ */
+function mainDetail(g: SkillGroup, main: MainSkill, stats: StatRow[], call: Call) {
   const field = (label: string, control: Node) => h("div", { className: "main-field" }, h("span", { className: "muted small" }, label), control);
-  const choice = (label: string, option: string, d?: Dropdown) => {
+  const choice = (label: string, set: (i: number) => void, d?: Dropdown) => {
     if (!d || d.options.length < 2) return null;
-    const set = (i: number) => call("setMainSkillOption", { option, value: i });
     if (d.options.length <= 3) {
       const seg = h("div", { className: "segmented-buttons", role: "group", ariaLabel: label });
       d.options.forEach((o, i) =>
@@ -440,19 +425,32 @@ export function renderMainSkill(root: HTMLElement, groups: SkillGroup[], main: M
     d.options.forEach((o, i) => sel.append(Object.assign(new Option(stripCodes(o), String(i + 1)), { selected: i + 1 === d.selected })));
     return field(label, sel);
   };
-  const count = (label: string, option: string, value?: number) =>
-    value === undefined ? null : field(label, stepper(value, 0, 999, (v) => call("setMainSkillOption", { option, value: v }), label.toLowerCase()));
+  const option = (name: string) => (i: number) => call("setMainSkillOption", { option: name, value: i });
+  const count = (label: string, name: string, value?: number) =>
+    value === undefined ? null : field(label, stepper(value, 0, 999, option(name), label.toLowerCase()));
 
-  root.replaceChildren(
-    h("h2", {}, "Main skill"),
-    select,
-    ...[
-      choice("Mode", "statSet", main.statSet),
-      choice("Part", "part", main.part),
-      count("Stages", "stages", main.stages),
-      count("Active mines", "mines", main.mines),
-      choice("Minion", "minion", main.minion),
-      choice("Minion skill", "minionSkill", main.minionSkill),
-    ].filter((x): x is HTMLDivElement => !!x),
+  // a group can grant several active skills (e.g. item skills); PoB calculates one of them
+  const skillChoice: Dropdown | undefined =
+    g.activeSkills.length > 1 ? { options: g.activeSkills, selected: g.mainActiveSkill || 1, enabled: true } : undefined;
+
+  const options = [
+    choice("Skill", (i) => call("setMainSkill", { group: g.index, skill: i }), skillChoice),
+    choice("Mode", option("statSet"), main.statSet),
+    choice("Part", option("part"), main.part),
+    count("Stages", "stages", main.stages),
+    count("Active mines", "mines", main.mines),
+    choice("Minion", option("minion"), main.minion),
+    choice("Minion skill", option("minionSkill"), main.minionSkill),
+  ].filter((x): x is HTMLDivElement => !!x);
+
+  const grid = h("dl", { className: "main-stats" });
+  for (const st of stats) {
+    grid.append(h("div", {}, h("dt", {}, colored(st.label.replace(/:$/, ""))), h("dd", {}, colored(st.value))));
+  }
+  return h(
+    "div",
+    { className: "main-detail" },
+    options.length ? h("div", { className: "main-options" }, ...options) : null,
+    stats.length ? grid : h("p", { className: "muted small" }, "PoB calculates no damage for this skill."),
   );
 }

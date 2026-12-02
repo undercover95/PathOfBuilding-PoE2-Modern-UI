@@ -96,6 +96,37 @@ async fn call_sidecar(state: &Pob, cmd: String, args: Value) -> Result<Value, St
     .map_err(|e| e.to_string())?
 }
 
+/// The current build is kept as PoB XML in the app's data folder so it survives restarts.
+fn current_build_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    use tauri::Manager;
+    let dir = app.path().app_data_dir().map_err(|e| format!("no app data folder: {e}"))?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("can't create {}: {e}", dir.display()))?;
+    Ok(dir.join("current-build.xml"))
+}
+
+/// The build saved by the last session, if any.
+#[tauri::command]
+fn load_current_build(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    let path = current_build_path(&app)?;
+    match std::fs::read_to_string(&path) {
+        Ok(xml) => Ok(Some(xml)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("can't read {}: {e}", path.display())),
+    }
+}
+
+/// Write via a temporary file and rename, so a crash mid-write never leaves a truncated build.
+#[tauri::command]
+fn save_current_build(app: tauri::AppHandle, xml: String) -> Result<(), String> {
+    if !xml.contains("<PathOfBuilding") {
+        return Err("refusing to save: not PoB build XML".into());
+    }
+    let path = current_build_path(&app)?;
+    let tmp = path.with_extension("xml.tmp");
+    std::fs::write(&tmp, xml).map_err(|e| format!("can't write {}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, &path).map_err(|e| format!("can't replace {}: {e}", path.display()))
+}
+
 /// Forward one command from the UI to the PoB bridge.
 #[tauri::command]
 async fn pob(state: tauri::State<'_, Pob>, cmd: String, args: Option<Value>) -> Result<Value, String> {
@@ -110,6 +141,8 @@ pub fn run() {
         .manage(pob_desktop::Watching::default())
         .invoke_handler(tauri::generate_handler![
             pob,
+            load_current_build,
+            save_current_build,
             pob_desktop::pob_desktop_status,
             pob_desktop::pob_desktop_launch
         ])

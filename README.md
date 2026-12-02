@@ -56,6 +56,10 @@ The icons are written to `app/public/gem-icons/` and are not committed. Without 
 cd app && npm install && npm run tauri dev
 ```
 
+## Your build is kept between sessions
+
+About a second after every change, the app saves the current build as PoB XML to `%APPDATA%\dev.pobmodern.app\current-build.xml`, and loads it again on the next start. That covers imported characters too. Use **New** to start over.
+
 ## Character import (through official Path of Building)
 
 **Import character → Open Path of Building** starts the official PoB 2 (`app/src-tauri/src/pob_desktop.rs`). In PoB, sign in on its Import/Export Build tab (first time only), import your character, then save with Ctrl+S. The app watches PoB's `Documents\Path of Building (PoE2)\Builds` folder (subfolders too) and loads the saved build automatically.

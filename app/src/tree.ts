@@ -107,6 +107,8 @@ export class TreeView {
   private oy = 0;
   private frame = 0;
   private drag?: { x: number; y: number; moved: boolean };
+  // the view keeps re-fitting on resize (window maximise, tab shown) until the user pans or zooms
+  private userMoved = false;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -127,6 +129,7 @@ export class TreeView {
           this.drag = { x: e.clientX, y: e.clientY, moved: true };
           this.ox += dx;
           this.oy += dy;
+          this.userMoved = true;
           this.setHover(undefined, e);
           this.redraw();
         }
@@ -150,6 +153,7 @@ export class TreeView {
       this.ox = x - ((x - this.ox) * next) / this.scale;
       this.oy = y - ((y - this.oy) * next) / this.scale;
       this.scale = next;
+      this.userMoved = true;
       this.redraw();
     }, { passive: false });
   }
@@ -172,8 +176,9 @@ export class TreeView {
     this.redraw();
   }
 
-  /** Zoom to show the whole tree. */
+  /** Zoom to show the whole tree, and keep it fitted on later resizes until the user moves the view. */
   fit() {
+    this.userMoved = false;
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
     if (!w || !this.nodes.length) return;
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
@@ -189,10 +194,9 @@ export class TreeView {
 
   private resize() {
     const dpr = window.devicePixelRatio || 1;
-    const first = this.canvas.width === 0 || this.canvas.width === 300;
     this.canvas.width = Math.round(this.canvas.clientWidth * dpr);
     this.canvas.height = Math.round(this.canvas.clientHeight * dpr);
-    if (first) this.fit();
+    if (!this.userMoved) this.fit();
     else this.redraw();
   }
 

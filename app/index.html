@@ -43,10 +43,9 @@
     </dialog>
 
     <main>
-      <aside aria-label="Stats">
-        <section id="main-skill" class="main-skill" aria-label="Main skill"></section>
-        <h2>Stats</h2>
-        <dl id="stats"></dl>
+      <aside aria-label="Character">
+        <h2>Character</h2>
+        <div id="character" class="character"></div>
         <ul id="warnings"></ul>
       </aside>
 
@@ -59,11 +58,6 @@
 
         <section id="tab-tree" class="tab tree-tab" aria-label="Passive tree">
           <div class="tree-toolbar">
-            <fieldset class="segmented" aria-label="Attribute for attribute nodes">
-              <label><input type="radio" name="attribute" value="str" checked /> Str</label>
-              <label><input type="radio" name="attribute" value="dex" /> Dex</label>
-              <label><input type="radio" name="attribute" value="int" /> Int</label>
-            </fieldset>
             <button id="fit-tree">Fit</button>
           </div>
           <canvas id="tree"></canvas>

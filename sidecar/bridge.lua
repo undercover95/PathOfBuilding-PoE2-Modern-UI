@@ -54,16 +54,52 @@ local function dropdownState(ctrl)
 	return { options = options, selected = ctrl.selIndex, enabled = ctrl:IsEnabled() and true or false }
 end
 
-local function summary()
-	local stats = { }
-	for _, row in ipairs(build.controls.statBox.list) do
-		-- rows are { label, value } with PoB colour escapes (^7, ^xRRGGBB); spacer rows have no text
-		if row[1] then
-			table.insert(stats, { label = row[1], value = row[2] })
-		elseif #stats > 0 and stats[#stats].label ~= "" then
-			table.insert(stats, { label = "" })
+-- The app shows a hand-picked subset of PoB's sidebar stats. Each is formatted by PoB itself:
+-- Build:AddDisplayStatList runs on one display-stat definition at a time, so PoB's conditions
+-- (hidden when zero, attack vs spell variants) and colours (e.g. uncapped resistances) still apply.
+local CHARACTER_STATS = {
+	"Life", "EnergyShield", "Mana", "Spirit", "SpiritUnreserved", "Ward",
+	"FireResist", "ColdResist", "LightningResist", "ChaosResist",
+	"Evasion", "Armour", "TotalEHP", "EffectiveMovementSpeedMod",
+	"Str", "Dex", "Int",
+}
+local MAIN_SKILL_STATS = {
+	"CombinedDPS", "TotalDPS", "TotalDot", "AverageHit", "Speed",
+	"PreEffectiveCritChance", "CritMultiplier", "HitChance",
+	"ManaCost", "ManaPerSecondCost", "LifeCost", "ESCost",
+}
+
+-- First definition of `key` that PoB would show for this actor, as { key, label, value } (colour codes kept).
+local function displayStat(key, actor)
+	local box = build.controls.statBox
+	local saved = box.list
+	local found
+	for _, statData in ipairs(build.displayStats) do
+		if statData.stat == key and not statData.childStat then
+			box.list = { }
+			local ok = pcall(build.AddDisplayStatList, build, { statData }, actor, "player")
+			local row = ok and box.list[1]
+			if row and row[1] then
+				found = { key = key, label = row[1], value = row[2] }
+				break
+			end
 		end
 	end
+	box.list = saved
+	return found
+end
+
+local function pickStats(keys)
+	local env = build.calcsTab.mainEnv
+	local out = { }
+	if not (env and env.player) then return out end
+	for _, key in ipairs(keys) do
+		table.insert(out, displayStat(key, env.player))
+	end
+	return out
+end
+
+local function summary()
 
 	local items = { }
 	for _, slot in ipairs(build.itemsTab.orderedSlots) do
@@ -148,7 +184,8 @@ local function summary()
 		className = build.spec.curClassName,
 		ascendClassName = build.spec.curAscendClassName,
 		level = build.characterLevel,
-		stats = stats,
+		character = pickStats(CHARACTER_STATS),
+		mainSkillStats = pickStats(MAIN_SKILL_STATS),
 		warnings = build.controls.warnings.lines,
 		items = items,
 		skills = skills,
