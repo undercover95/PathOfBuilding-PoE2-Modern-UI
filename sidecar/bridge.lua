@@ -69,7 +69,7 @@ local MAIN_SKILL_STATS = {
 	"ManaCost", "ManaPerSecondCost", "LifeCost", "ESCost",
 }
 
--- First definition of `key` that PoB would show for this actor, as { key, label, value } (colour codes kept).
+-- First definition of `key` that PoB would show for this actor, as { key, label, value, over } (colour codes kept).
 local function displayStat(key, actor)
 	local box = build.controls.statBox
 	local saved = box.list
@@ -80,7 +80,10 @@ local function displayStat(key, actor)
 			local ok = pcall(build.AddDisplayStatList, build, { statData }, actor, "player")
 			local row = ok and box.list[1]
 			if row and row[1] then
-				found = { key = key, label = row[1], value = row[2] }
+				-- Build:FormatStat appends the over-cap part itself ("75%^x808080 (+10%)"); split it off so
+				-- the UI can show it smaller, which a narrow stat tile needs.
+				local value, over = row[2]:match("^(.-)%^x808080%s*(.*)$")
+				found = { key = key, label = row[1], value = value or row[2], over = over ~= "" and over or nil }
 				break
 			end
 		end

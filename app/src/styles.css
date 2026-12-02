@@ -172,7 +172,8 @@ select { font: inherit; color: var(--text); background: var(--panel-2); border: 
 .char-card { display: grid; gap: 2px; padding: 8px 10px; border-radius: 6px; background: var(--panel-2); }
 .char-card strong { font-size: 17px; font-variant-numeric: tabular-nums; }
 .char-res { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-.res { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 6px 10px; min-width: 0; border-radius: 6px; border: 1px solid; font-variant-numeric: tabular-nums; }
+.res { display: grid; gap: 1px; padding: 6px 10px; min-width: 0; border-radius: 6px; border: 1px solid; font-variant-numeric: tabular-nums; }
+.res .over { margin-left: 4px; font-size: 11px; color: var(--muted); }
 .res.fire { border-color: #8a3a2c; background: #2a1411; }
 .res.cold { border-color: #2f5a8a; background: #101c2a; }
 .res.lightning { border-color: #8a7a2c; background: #262110; }

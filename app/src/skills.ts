@@ -404,7 +404,7 @@ export class SkillsView {
 }
 
 /** A PoB stat already formatted by PoB (label/value keep its colour codes). */
-export type StatRow = { key: string; label: string; value: string };
+export type StatRow = { key: string; label: string; value: string; over?: string };
 
 /**
  * Expanded part of the main skill's row: which of the group's active skills to calculate, the options

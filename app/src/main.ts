@@ -73,7 +73,8 @@ function renderCharacter(rows: StatRow[]) {
 
   const res = el("div", "char-res");
   for (const [key, cls, label] of [["FireResist", "fire", "Fire"], ["ColdResist", "cold", "Cold"], ["LightningResist", "lightning", "Lightning"], ["ChaosResist", "chaos", "Chaos"]]) {
-    const r = el("div", `res ${cls}`, el("span", "small", label), el("strong", "", value(key)));
+    const over = stat(key)?.over;
+    const r = el("div", `res ${cls}`, el("span", "small", label), el("strong", "", value(key), over ? el("span", "over", colored(over)) : ""));
     r.title = `${label} resistance`;
     res.append(r);
   }
