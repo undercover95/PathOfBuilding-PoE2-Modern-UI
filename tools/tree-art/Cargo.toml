@@ -1,0 +1,12 @@
+[package]
+name = "tree-art"
+version = "0.1.0"
+edition = "2021"
+description = "Converts PoB's zstd-compressed DDS tree sprite arrays into PNGs the webview can load"
+
+[dependencies]
+zstd = "0.13"
+ddsfile = "0.5"
+texture2ddecoder = "0.1"
+image = { version = "0.25", default-features = false, features = ["png"] }
+serde_json = "1"

@@ -1,0 +1,6 @@
+[submodule "vendor/PathOfBuilding-PoE2"]
+	path = vendor/PathOfBuilding-PoE2
+	url = https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2.git
+[submodule "sidecar/luajit-src"]
+	path = sidecar/luajit-src
+	url = https://github.com/LuaJIT/LuaJIT.git

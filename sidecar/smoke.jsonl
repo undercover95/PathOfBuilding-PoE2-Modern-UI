@@ -1,0 +1,7 @@
+{"id":1,"cmd":"ping"}
+{"id":2,"cmd":"addSkill","args":{"text":"Spark 20/0  1"}}
+{"id":3,"cmd":"addItem","args":{"text":"Rarity: Rare\nTest Robe\nElementalist Robe\nEnergy Shield: 116\n+95 to maximum Life"}}
+{"id":4,"cmd":"setLevel","args":{"level":90}}
+{"id":5,"cmd":"bogus"}
+not json
+{"id":6,"cmd":"exportXml"}

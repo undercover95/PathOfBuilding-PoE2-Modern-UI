@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <title>Path of Building Modern</title>
+    <script type="module" src="/src/main.ts" defer></script>
+  </head>
+  <body>
+    <header>
+      <div class="identity">
+        <select id="class" aria-label="Class"></select>
+        <select id="ascendancy" aria-label="Ascendancy"></select>
+        <label class="level">Level <input id="level" type="number" min="1" max="100" /></label>
+        <span id="points" class="muted"></span>
+      </div>
+      <div class="actions">
+        <button id="new-build">New</button>
+        <label class="button">Open .xml<input id="open-file" type="file" accept=".xml" hidden /></label>
+        <button id="export">Copy XML</button>
+      </div>
+    </header>
+
+    <div id="status" role="status">Starting calculation engine…</div>
+
+    <main>
+      <aside aria-label="Stats">
+        <h2>Stats</h2>
+        <dl id="stats"></dl>
+        <ul id="warnings"></ul>
+      </aside>
+
+      <div class="content">
+        <nav class="tabs" role="tablist">
+          <button role="tab" data-tab="tree" aria-selected="true">Passive tree</button>
+          <button role="tab" data-tab="gear" aria-selected="false">Skills &amp; items</button>
+        </nav>
+
+        <section id="tab-tree" class="tab tree-tab" aria-label="Passive tree">
+          <div class="tree-toolbar">
+            <fieldset class="segmented" aria-label="Attribute for attribute nodes">
+              <label><input type="radio" name="attribute" value="str" checked /> Str</label>
+              <label><input type="radio" name="attribute" value="dex" /> Dex</label>
+              <label><input type="radio" name="attribute" value="int" /> Int</label>
+            </fieldset>
+            <button id="fit-tree">Fit</button>
+          </div>
+          <canvas id="tree"></canvas>
+          <div id="tree-tooltip" class="tooltip" hidden></div>
+        </section>
+
+        <div id="tab-gear" class="tab gear-tab" hidden>
+          <section aria-label="Skills">
+            <h2>Skills</h2>
+            <ul id="skills" class="list"></ul>
+            <form id="add-skill" class="add">
+              <input name="text" placeholder="e.g. Spark 20/0  1" aria-label="Skill line" />
+              <button>Add skill</button>
+            </form>
+          </section>
+
+          <section aria-label="Items">
+            <h2>Items</h2>
+            <ul id="items" class="list"></ul>
+            <form id="add-item" class="add stacked">
+              <textarea name="text" rows="6" placeholder="Paste an item copied from the game (Ctrl+C on the item)" aria-label="Item text"></textarea>
+              <button>Add item</button>
+            </form>
+          </section>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>

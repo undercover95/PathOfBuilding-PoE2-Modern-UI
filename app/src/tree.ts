@@ -1,0 +1,400 @@
+export type TreeNode = {
+  id: number;
+  x: number;
+  y: number;
+  type: "Normal" | "Notable" | "Keystone" | "Socket" | "ClassStart" | "AscendClassStart";
+  name: string;
+  stats: string[];
+  asc?: string;
+  attr?: boolean;
+  cx: number;
+  cy: number;
+  o: number;
+  g: number;
+  // art (names resolve through /tree-art/<version>/manifest.json); sizes are half-extents in world units
+  icon?: string;
+  size?: number;
+  frame?: { alloc: string; path: string; unalloc: string };
+  frameSize?: number;
+  effect?: string;
+  effectSize?: number;
+};
+
+type ClassArt = {
+  image: string; x: number; y: number; w: number; h: number;
+  centre?: number; active?: number; startNodeId: number; ascImages: Record<string, string>;
+};
+type AscendancyArt = { name: string; image: string; x: number; y: number; w: number; h: number; replace?: boolean; replaceBy?: string };
+
+export type TreeData = {
+  version: string;
+  nodes: TreeNode[];
+  edges: [number, number][];
+  classes: { id: number; name: string; ascendancies: { id: number; name: string }[] }[];
+  art: { classes: Record<string, ClassArt>; ascendancies: AscendancyArt[] };
+};
+
+export type TreeState = {
+  version: string;
+  classId: number;
+  ascendClassId: number;
+  ascendancyName?: string;
+  alloc: number[];
+  overrides: Record<string, { name: string; icon: string }> | [];
+  used: number;
+  ascUsed: number;
+};
+
+// Fallback radii (world units) used while art loads and when zoomed far out.
+const RADIUS: Record<TreeNode["type"], number> = {
+  Normal: 26, Notable: 42, Keystone: 62, Socket: 46, ClassStart: 90, AscendClassStart: 34,
+};
+const RING: Partial<Record<TreeNode["type"], string>> = {
+  Notable: "#d9b46a", Keystone: "#e07a5f", Socket: "#5fb3e0", ClassStart: "#ffffff", AscendClassStart: "#b48ee0",
+};
+const GOLD = "#c8a45a";
+const ICON_MIN_PX = 3; // below this on-screen radius, draw dots instead of sprites
+
+/** Loads converted tree sprites on demand; calls back when one arrives so the view can redraw. */
+class Sprites {
+  private manifest: Record<string, string> = {};
+  private images = new Map<string, HTMLImageElement>();
+  private base = "";
+  constructor(private onLoad: () => void) {}
+
+  async use(version: string) {
+    this.base = `/tree-art/${version}/`;
+    this.images.clear();
+    try {
+      this.manifest = await (await fetch(this.base + "manifest.json")).json();
+    } catch {
+      this.manifest = {}; // art not generated: the view falls back to plain shapes
+      console.warn(`no tree art for ${version}; run tools/tree-art (see README)`);
+    }
+    this.onLoad();
+  }
+
+  get(name?: string): HTMLImageElement | undefined {
+    if (!name) return;
+    let img = this.images.get(name);
+    if (!img) {
+      const file = this.manifest[name];
+      if (!file) return;
+      img = new Image();
+      img.onload = this.onLoad;
+      img.src = this.base + file;
+      this.images.set(name, img);
+    }
+    return img.complete && img.naturalWidth ? img : undefined;
+  }
+}
+
+/** Canvas 2D passive tree: drag to pan, wheel to zoom, click a node to toggle it. Draw order follows PoB's PassiveTreeView. */
+export class TreeView {
+  private ctx: CanvasRenderingContext2D;
+  private data?: TreeData;
+  private nodes: TreeNode[] = [];
+  private byId = new Map<number, TreeNode>();
+  private edges: [TreeNode, TreeNode][] = [];
+  private state?: TreeState;
+  private alloc = new Set<number>();
+  private hover?: TreeNode;
+  private lastPointer?: MouseEvent;
+  private sprites = new Sprites(() => this.redraw());
+  // view transform: screen = world * scale + offset (CSS pixels)
+  private scale = 0.02;
+  private ox = 0;
+  private oy = 0;
+  private frame = 0;
+  private drag?: { x: number; y: number; moved: boolean };
+
+  constructor(
+    private canvas: HTMLCanvasElement,
+    private tooltip: HTMLElement,
+    private onToggle: (node: TreeNode) => void,
+  ) {
+    this.ctx = canvas.getContext("2d")!;
+    new ResizeObserver(() => this.resize()).observe(canvas);
+
+    canvas.addEventListener("pointerdown", (e) => {
+      canvas.setPointerCapture(e.pointerId);
+      this.drag = { x: e.clientX, y: e.clientY, moved: false };
+    });
+    canvas.addEventListener("pointermove", (e) => {
+      if (this.drag) {
+        const dx = e.clientX - this.drag.x, dy = e.clientY - this.drag.y;
+        if (this.drag.moved || Math.hypot(dx, dy) > 4) {
+          this.drag = { x: e.clientX, y: e.clientY, moved: true };
+          this.ox += dx;
+          this.oy += dy;
+          this.setHover(undefined, e);
+          this.redraw();
+        }
+        return;
+      }
+      this.setHover(this.pick(e), e);
+    });
+    canvas.addEventListener("pointerup", (e) => {
+      const wasClick = this.drag && !this.drag.moved;
+      this.drag = undefined;
+      const node = wasClick ? this.pick(e) : undefined;
+      if (node) this.onToggle(node);
+    });
+    canvas.addEventListener("pointerleave", () => this.setHover(undefined));
+    canvas.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const { x, y } = this.local(e);
+      const k = Math.exp(-e.deltaY * 0.0015);
+      const next = Math.min(0.6, Math.max(0.008, this.scale * k));
+      // keep the world point under the cursor fixed
+      this.ox = x - ((x - this.ox) * next) / this.scale;
+      this.oy = y - ((y - this.oy) * next) / this.scale;
+      this.scale = next;
+      this.redraw();
+    }, { passive: false });
+  }
+
+  setData(data: TreeData) {
+    this.data = data;
+    this.nodes = data.nodes;
+    this.byId = new Map(data.nodes.map((n) => [n.id, n]));
+    this.edges = data.edges
+      .map(([a, b]) => [this.byId.get(a), this.byId.get(b)] as [TreeNode, TreeNode])
+      .filter(([a, b]) => a && b);
+    this.sprites.use(data.version);
+    this.fit();
+  }
+
+  setState(state: TreeState) {
+    this.state = state;
+    this.alloc = new Set(state.alloc);
+    this.setHover(this.hover, this.lastPointer); // refresh tooltip hint (allocate ↔ deallocate)
+    this.redraw();
+  }
+
+  /** Zoom to show the whole tree. */
+  fit() {
+    const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
+    if (!w || !this.nodes.length) return;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const n of this.nodes) {
+      minX = Math.min(minX, n.x); maxX = Math.max(maxX, n.x);
+      minY = Math.min(minY, n.y); maxY = Math.max(maxY, n.y);
+    }
+    this.scale = 0.95 * Math.min(w / (maxX - minX), h / (maxY - minY));
+    this.ox = w / 2 - ((minX + maxX) / 2) * this.scale;
+    this.oy = h / 2 - ((minY + maxY) / 2) * this.scale;
+    this.redraw();
+  }
+
+  private resize() {
+    const dpr = window.devicePixelRatio || 1;
+    const first = this.canvas.width === 0 || this.canvas.width === 300;
+    this.canvas.width = Math.round(this.canvas.clientWidth * dpr);
+    this.canvas.height = Math.round(this.canvas.clientHeight * dpr);
+    if (first) this.fit();
+    else this.redraw();
+  }
+
+  private local(e: MouseEvent) {
+    const r = this.canvas.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+
+  private otherAscendancy(n: TreeNode) {
+    return !!n.asc && n.asc !== this.state?.ascendancyName;
+  }
+
+  private override(n: TreeNode) {
+    return this.alloc.has(n.id) ? (this.state?.overrides as Record<string, { name: string; icon: string }> | undefined)?.[String(n.id)] : undefined;
+  }
+
+  private pick(e: MouseEvent): TreeNode | undefined {
+    const { x, y } = this.local(e);
+    const wx = (x - this.ox) / this.scale, wy = (y - this.oy) / this.scale;
+    let best: TreeNode | undefined, bestD = Infinity;
+    for (const n of this.nodes) {
+      const d = Math.hypot(n.x - wx, n.y - wy);
+      const reach = Math.max(n.frameSize ?? RADIUS[n.type], 8 / this.scale); // at least 8px hit area when zoomed out
+      if (d < reach && d < bestD) {
+        best = n;
+        bestD = d;
+      }
+    }
+    return best;
+  }
+
+  private setHover(node: TreeNode | undefined, e?: MouseEvent) {
+    this.lastPointer = e;
+    if (node !== this.hover) {
+      this.hover = node;
+      this.canvas.style.cursor = node ? "pointer" : "grab";
+      this.redraw();
+    }
+    const tip = this.tooltip;
+    if (!node || !e) {
+      tip.hidden = true;
+      return;
+    }
+    const override = node.attr ? this.override(node) : undefined;
+    tip.replaceChildren();
+    const h = document.createElement("strong");
+    h.textContent = override ? `${node.name} (${override.name})` : node.name;
+    const meta = document.createElement("div");
+    meta.className = "muted";
+    meta.textContent = [node.type === "Normal" ? "Passive" : node.type, node.asc].filter(Boolean).join(" · ");
+    tip.append(h, meta);
+    for (const line of node.stats) {
+      const p = document.createElement("div");
+      p.textContent = line;
+      tip.append(p);
+    }
+    const hint = document.createElement("div");
+    hint.className = "muted hint";
+    hint.textContent = this.alloc.has(node.id) ? "Click to deallocate" : this.otherAscendancy(node) ? "Different ascendancy" : "Click to allocate path";
+    tip.append(hint);
+    const { x, y } = this.local(e);
+    tip.style.left = `${x + 16}px`;
+    tip.style.top = `${y + 16}px`;
+    tip.hidden = false;
+  }
+
+  private redraw() {
+    if (!this.frame) this.frame = requestAnimationFrame(() => this.draw());
+  }
+
+  /** Draw an image centred at (x, y) with half-extents (hw, hh), like PoB's DrawAsset. */
+  private blit(img: HTMLImageElement, x: number, y: number, hw: number, hh = hw) {
+    this.ctx.drawImage(img, x - hw, y - hh, hw * 2, hh * 2);
+  }
+
+  private draw() {
+    this.frame = 0;
+    const { ctx, canvas, scale } = this;
+    const dpr = window.devicePixelRatio || 1;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(scale * dpr, 0, 0, scale * dpr, this.ox * dpr, this.oy * dpr);
+
+    // visible world rect, padded by the largest sprite half-extent, for culling
+    const pad = 400;
+    const vx0 = -this.ox / scale - pad, vy0 = -this.oy / scale - pad;
+    const vx1 = (canvas.clientWidth - this.ox) / scale + pad, vy1 = (canvas.clientHeight - this.oy) / scale + pad;
+    const visible = (x: number, y: number, r = 0) => x + r > vx0 && x - r < vx1 && y + r > vy0 && y - r < vy1;
+
+    this.drawBackgrounds(visible);
+
+    // connectors: inactive first, allocated on top
+    const px = 1 / scale; // one CSS pixel in world units
+    for (const pass of [false, true]) {
+      ctx.beginPath();
+      for (const [a, b] of this.edges) {
+        if ((this.alloc.has(a.id) && this.alloc.has(b.id)) !== pass) continue;
+        if (!visible(a.x, a.y) && !visible(b.x, b.y)) continue;
+        this.edgePath(a, b);
+      }
+      ctx.lineWidth = Math.max(pass ? 12 : 7, (pass ? 2.5 : 1) * px);
+      ctx.strokeStyle = pass ? "#e0bf6e" : "#4d473c";
+      ctx.stroke();
+    }
+
+    const detailed = (n: TreeNode) => (n.size ?? RADIUS[n.type]) * scale >= ICON_MIN_PX;
+
+    // notable/keystone glow underneath: full when allocated, faint otherwise (PassiveTreeView uses 0.15 alpha)
+    for (const n of this.nodes) {
+      if (!n.effect || !n.effectSize || !visible(n.x, n.y, n.effectSize) || !detailed(n)) continue;
+      const img = this.sprites.get(n.effect);
+      if (!img) continue;
+      ctx.globalAlpha = this.alloc.has(n.id) ? 1 : 0.15;
+      this.blit(img, n.x, n.y, n.effectSize);
+    }
+    ctx.globalAlpha = 1;
+
+    for (const n of this.nodes) {
+      if (!visible(n.x, n.y)) continue;
+      const on = this.alloc.has(n.id);
+      const faded = this.otherAscendancy(n);
+      const icon = detailed(n) ? this.sprites.get(this.override(n)?.icon ?? n.icon) : undefined;
+      const state = on || n === this.hover ? "alloc" : "unalloc"; // PoB shows hovered nodes as allocated
+      const frame = detailed(n) && n.frame ? this.sprites.get(n.frame[state]) : undefined;
+
+      if (!icon && !frame) {
+        // PoB draws no art for class starts (the lit centre ring marks them); keep a dot only while art is missing
+        if (n.type !== "ClassStart" || !this.sprites.get("BGTree") || n === this.hover) this.drawDot(n, on, faded, px);
+        continue;
+      }
+      if (icon && n.size) {
+        // PoB tints unallocated icons half-grey; alpha over the dark backdrop reads the same
+        ctx.globalAlpha = faded ? 0.25 : on ? 1 : 0.5;
+        this.blit(icon, n.x, n.y, n.size);
+      }
+      if (frame && n.frameSize) {
+        ctx.globalAlpha = faded ? 0.4 : 1;
+        this.blit(frame, n.x, n.y, n.frameSize);
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  private drawBackgrounds(visible: (x: number, y: number, r?: number) => boolean) {
+    const { ctx, data, state } = this;
+    if (!data || !state) return;
+    const cls = data.art.classes[String(state.classId)];
+    if (cls) {
+      const art = this.sprites.get(state.ascendClassId ? cls.ascImages[String(state.ascendClassId)] ?? cls.image : cls.image);
+      if (art) this.blit(art, cls.x, cls.y, cls.w, cls.h);
+      const start = this.byId.get(cls.startNodeId);
+      const active = this.sprites.get("BGTreeActive");
+      if (active && cls.active && start) {
+        // the lit segment of the centre ring points at the class start (DrawQuadAndRotate)
+        ctx.save();
+        ctx.translate(cls.x, cls.y);
+        ctx.rotate(Math.PI / 2 + Math.atan2(start.y - cls.y, start.x - cls.x));
+        this.blit(active, 0, 0, cls.active);
+        ctx.restore();
+      }
+      const centre = this.sprites.get("BGTree");
+      if (centre && cls.centre) this.blit(centre, cls.x, cls.y, cls.centre);
+    }
+    for (const a of data.art.ascendancies) {
+      if ((a.replaceBy && a.replaceBy === state.ascendancyName) || (a.replace && a.name !== state.ascendancyName)) continue;
+      if (!visible(a.x, a.y, a.w)) continue;
+      const img = this.sprites.get(a.image);
+      if (!img) continue;
+      ctx.globalAlpha = a.name === state.ascendancyName ? 1 : 0.5;
+      this.blit(img, a.x, a.y, a.w, a.h);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /** Plain-shape node, used when zoomed far out or before sprites load. */
+  private drawDot(n: TreeNode, on: boolean, faded: boolean, px: number) {
+    const ctx = this.ctx;
+    const r = Math.max(RADIUS[n.type], (n.type === "Normal" ? 1.5 : 2.5) * px);
+    ctx.globalAlpha = faded ? 0.35 : 1;
+    ctx.beginPath();
+    ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
+    ctx.fillStyle = on ? GOLD : "#232834";
+    ctx.fill();
+    ctx.lineWidth = Math.max(r * 0.22, px);
+    ctx.strokeStyle = n === this.hover ? "#ffffff" : on ? "#f3dca0" : RING[n.type] ?? "#5a6273";
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  /** Same-group, same-orbit links are arcs around the group centre (as in PoB); everything else is straight. */
+  private edgePath(a: TreeNode, b: TreeNode) {
+    const ctx = this.ctx;
+    if (a.g === b.g && a.o === b.o && a.o > 0) {
+      const r = Math.hypot(a.x - a.cx, a.y - a.cy);
+      const a1 = Math.atan2(a.y - a.cy, a.x - a.cx);
+      let d = Math.atan2(b.y - a.cy, b.x - a.cx) - a1;
+      d = Math.atan2(Math.sin(d), Math.cos(d)); // shortest way round
+      ctx.moveTo(a.x, a.y);
+      ctx.arc(a.cx, a.cy, r, a1, a1 + d, d < 0);
+    } else {
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+    }
+  }
+}

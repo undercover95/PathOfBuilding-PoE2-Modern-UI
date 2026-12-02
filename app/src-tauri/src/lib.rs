@@ -1,0 +1,106 @@
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Write};
+use std::path::PathBuf;
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::{Arc, Mutex};
+
+/// The LuaJIT process running PoB headless + sidecar/bridge.lua.
+struct Sidecar {
+    child: Child,
+    stdin: ChildStdin,
+    stdout: BufReader<ChildStdout>,
+    next_id: u64,
+}
+
+impl Drop for Sidecar {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+    }
+}
+
+#[derive(Default)]
+struct Pob(Arc<Mutex<Option<Sidecar>>>);
+
+fn project_root() -> PathBuf {
+    // shortcut: paths resolve from the source checkout, so only `tauri dev` / local builds work;
+    // bundle luajit + bridge + PoB src as Tauri resources before shipping an installer.
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn spawn() -> Result<Sidecar, String> {
+    let root = project_root();
+    let mut cmd = Command::new(root.join("sidecar/bin/luajit.exe"));
+    cmd.arg(root.join("sidecar/bridge.lua"))
+        .current_dir(root.join("vendor/PathOfBuilding-PoE2/src"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit()); // PoB logs show up in the `tauri dev` terminal
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let mut child = cmd.spawn().map_err(|e| format!("failed to start LuaJIT sidecar: {e}"))?;
+    let stdin = child.stdin.take().unwrap();
+    let stdout = BufReader::new(child.stdout.take().unwrap());
+    Ok(Sidecar { child, stdin, stdout, next_id: 1 })
+}
+
+fn request(sc: &mut Sidecar, cmd: &str, args: Value) -> Result<Value, String> {
+    let id = sc.next_id;
+    sc.next_id += 1;
+    let line = json!({ "id": id, "cmd": cmd, "args": args }).to_string();
+    writeln!(sc.stdin, "{line}").and_then(|_| sc.stdin.flush()).map_err(|e| format!("sidecar write failed: {e}"))?;
+    // Skip anything that isn't our reply (e.g. the startup "ready" message, id 0).
+    loop {
+        let mut buf = String::new();
+        let n = sc.stdout.read_line(&mut buf).map_err(|e| format!("sidecar read failed: {e}"))?;
+        if n == 0 {
+            return Err("sidecar exited".into());
+        }
+        let msg: Value = serde_json::from_str(&buf).map_err(|e| format!("bad sidecar output: {e}"))?;
+        if msg["id"] == 0 && msg["ok"] == false {
+            return Err(msg["error"].as_str().unwrap_or("sidecar failed to start").into());
+        }
+        if msg["id"] != id {
+            continue;
+        }
+        return if msg["ok"] == true {
+            Ok(msg["result"].clone())
+        } else {
+            Err(msg["error"].as_str().unwrap_or("unknown error").into())
+        };
+    }
+}
+
+/// Forward one command to the PoB bridge. Starts the sidecar on first use and restarts it if it died.
+#[tauri::command]
+async fn pob(state: tauri::State<'_, Pob>, cmd: String, args: Option<Value>) -> Result<Value, String> {
+    let slot = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = slot.lock().map_err(|_| "sidecar lock poisoned")?;
+        if guard.is_none() {
+            *guard = Some(spawn()?);
+        }
+        let result = request(guard.as_mut().unwrap(), &cmd, args.unwrap_or(json!({})));
+        if let Err(e) = &result {
+            // Process-level failures leave the pipe in an unknown state: drop it so the next call respawns.
+            if e.starts_with("sidecar ") || e.starts_with("bad sidecar") {
+                *guard = None;
+            }
+        }
+        result
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .manage(Pob::default())
+        .invoke_handler(tauri::generate_handler![pob])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

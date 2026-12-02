@@ -1,0 +1,74 @@
+# Path of Building Modern (proof of concept)
+
+A Tauri UI on top of the unmodified Path of Building PoE2 calculation engine, which runs headless in a LuaJIT sidecar process.
+
+```
+Tauri webview (app/src, TypeScript)
+   │ invoke("pob", {cmd, args})
+Rust (app/src-tauri/src/lib.rs) ── spawns, restarts on crash
+   │ JSON lines over stdin/stdout
+LuaJIT (sidecar/bin) running sidecar/bridge.lua
+   │ dofile("HeadlessWrapper.lua")
+PoB PoE2 source (vendor/PathOfBuilding-PoE2/src, untouched)
+```
+
+## Layout
+
+- `vendor/PathOfBuilding-PoE2` – upstream PoB checkout (update with `git pull`).
+- `sidecar/` – everything that runs the engine:
+  - `luajit-src/` – LuaJIT at commit `2460b3ff`, the one PoB's CI uses.
+  - `bin/` – `luajit.exe` + `lua51.dll` built from that source (not committed).
+  - `smoke.jsonl` – sample requests for testing the bridge.
+- `sidecar/bridge.lua` – the JSON protocol. Commands: `ping`, `summary`, `newBuild`, `loadXml {xml,name}`, `exportXml`, `addItem {text}`, `addSkill {text}`, `setMainSkill {index}`, `setLevel {level}`, `tree` (static geometry), `toggleNode {id, attribute?}`, `setClass {classId}`, `setAscendancy {ascendClassId}`.
+- `app/src/tree.ts` – canvas passive tree (drag to pan, wheel to zoom, click to allocate/deallocate; node positions come from PoB's own `PassiveTree` processing).
+- `app` – the Tauri app.
+- `tools/tree-art` – converts PoB's tree sprites into `app/public/tree-art/<version>/`.
+
+## Run
+
+PoB and LuaJIT are git submodules, pinned to tested commits. On a fresh clone:
+
+```bash
+git clone --recurse-submodules <this repo>
+```
+
+Then build LuaJIT into `sidecar/bin` (see "Rebuild LuaJIT" below). The built binaries and the tree art are not committed.
+
+Next, generate the passive tree art. PoB ships it as zstd-compressed DDS texture arrays (BC1/BC7), which a webview can't load. Run this once, and again after updating PoB:
+
+```bash
+cd tools/tree-art && cargo build --release && cd ../.. && tools/tree-art/target/release/tree-art.exe vendor/PathOfBuilding-PoE2/src/TreeData app/public/tree-art
+```
+
+This writes PNGs plus a `manifest.json` per tree version: about 350 MB for all five versions, 80 MB for the current one. These files are generated, so keep them out of git. Without them the tree still works, but draws plain shapes.
+
+```bash
+cd app && npm install && npm run tauri dev
+```
+
+## Test the sidecar without the UI
+
+Run from `vendor/PathOfBuilding-PoE2/src`. Each request line gets one response line:
+
+```bash
+../../../sidecar/bin/luajit.exe ../../../sidecar/bridge.lua < ../../../sidecar/smoke.jsonl
+```
+
+## Rebuild LuaJIT (Windows, VS 2019 Build Tools)
+
+Run from a VS x64 developer prompt in `sidecar/luajit-src/src`. If `NoDefaultCurrentDirectoryInExePath` is set, clear it first, because `msvcbuild.bat` runs `minilua` from the current folder:
+
+```bat
+set NoDefaultCurrentDirectoryInExePath=
+msvcbuild.bat
+if not exist ..\..\bin mkdir ..\..\bin
+copy luajit.exe ..\..\bin\ && copy lua51.dll ..\..\bin\
+```
+
+Close the app first: the running sidecar locks `bin\luajit.exe`, and the copy fails.
+
+## Known limits
+
+- Paths resolve from the source checkout, so there is no installer yet. LuaJIT, the bridge and the PoB source would need bundling as Tauri resources.
+- PoB share codes don't decode: the headless `Inflate`/`Deflate` are stubs.
+- The tree draws PoB's art: class and ascendancy backgrounds, the centre ring, icons, state frames and notable glows. Connectors are plain lines, not PoB's connector textures. Backgrounds are downscaled to 1024 px. The tree has no hover path preview, no per-node DPS/defence comparison, no search, no jewel socketing, no weapon-set allocation mode, and no keyboard control.
