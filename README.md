@@ -19,8 +19,8 @@ PoB PoE2 source (vendor/PathOfBuilding-PoE2/src, untouched)
   - `luajit-src/` – LuaJIT at commit `2460b3ff`, the one PoB's CI uses.
   - `bin/` – `luajit.exe` + `lua51.dll` built from that source (not committed).
   - `smoke.jsonl` – sample requests for testing the bridge.
-- `sidecar/bridge.lua` – the JSON protocol. Commands: `ping`, `summary`, `newBuild`, `loadXml {xml,name}`, `exportXml`, `addItem {text}`, `addSkill {text}`, `setMainSkill {index}`, `setLevel {level}`, `tree` (static geometry), `toggleNode {id, attribute?}`, `setClass {classId}`, `setAscendancy {ascendClassId}`. Skills: `gems` (PoE2 gem catalogue), `addSkillGroup {gemId}`, `removeSkillGroup {group}`, `setSkillGroup {group, enabled?, includeInFullDPS?, set1?, set2?, label?}`, `addGem {group, gemId}`, `removeGem {group, gem}`, `setGem {group, gem, level?, quality?, enabled?}`, `setMainSkill {group, skill?}`, `setMainSkillOption {option, value}`, `skillDps` (each skill as if main).
-- `app/src/skills.ts` – Skills tab (in-game style rows with support sockets) and the sidebar main-skill panel.
+- `sidecar/bridge.lua` – the JSON protocol. Commands: `ping`, `summary`, `newBuild`, `loadXml {xml,name}`, `exportXml`, `addItem {text}`, `addSkill {text}`, `setMainSkill {index}`, `setLevel {level}`, `tree` (static geometry), `toggleNode {id, attribute?}`, `setClass {classId}`, `setAscendancy {ascendClassId}`. Skills: `gems` (PoE2 gem catalogue), `addSkillGroup {gemId}`, `removeSkillGroup {group}`, `setSkillGroup {group, enabled?, set1?, set2?, label?}`, `addGem {group, gemId}`, `removeGem {group, gem}`, `setGem {group, gem, level?, quality?, enabled?}`, `setMainSkill {group, skill?}`, `setMainSkillOption {option, value}`, `skillDps` (each skill as if main).
+- `app/src/skills.ts` – Skills tab (in-game style rows with support sockets, main skill options and stats).
 - `app/src/tree.ts` – canvas passive tree (drag to pan, wheel to zoom, click to allocate/deallocate; node positions come from PoB's own `PassiveTree` processing).
 - `app` – the Tauri app.
 - `tools/gem-icons/fetch.mjs` – downloads gem icons into `app/public/gem-icons/` (see Run).

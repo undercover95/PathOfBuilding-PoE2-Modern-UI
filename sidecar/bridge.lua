@@ -29,6 +29,11 @@ if not build then
 end
 
 local function recalc()
+	-- Full DPS is always on in this app: every skill counts towards it (Calcs.calcFullDPS sums the
+	-- groups PoB marks includeInFullDPS), so there is no per-skill toggle.
+	for _, group in ipairs(build.skillsTab.socketGroupList) do
+		group.includeInFullDPS = true
+	end
 	runCallback("OnFrame")
 end
 
@@ -67,6 +72,7 @@ local MAIN_SKILL_STATS = {
 	"CombinedDPS", "TotalDPS", "TotalDot", "AverageHit", "Speed",
 	"PreEffectiveCritChance", "CritMultiplier", "HitChance",
 	"ManaCost", "ManaPerSecondCost", "LifeCost", "ESCost",
+	"FullDPS",
 }
 -- What the passive tree alone contributes (Calcs.lua: output["Spec:*"], summed with source = "Tree").
 local TREE_STATS = {
@@ -142,7 +148,6 @@ local function summary()
 			label = group.displayLabel or "?",
 			customLabel = group.label,
 			enabled = group.enabled ~= false,
-			includeInFullDPS = group.includeInFullDPS and true or false,
 			main = build.mainSocketGroup == i,
 			mainActiveSkill = group.mainActiveSkill or 1,
 			activeSkills = activeSkills,
@@ -216,6 +221,7 @@ end
 function handlers.loadXml(args)
 	assert(type(args.xml) == "string" and args.xml:find("<PathOfBuilding"), "args.xml must be PoB build XML")
 	loadBuildFromXML(args.xml, args.name)
+	recalc() -- the loaded file may not mark any skill for Full DPS
 	return summary()
 end
 
@@ -322,7 +328,6 @@ function handlers.setSkillGroup(args)
 	local group = editGroup(args.group)
 	local c = build.skillsTab.controls
 	if args.enabled ~= nil then setCheckBox(c.groupEnabled, args.enabled, "Enabled") end
-	if args.includeInFullDPS ~= nil then setCheckBox(c.includeInFullDPS, args.includeInFullDPS, "Full DPS") end
 	if args.set1 ~= nil then setCheckBox(c.set1Enabled, args.set1, "Weapon set 1") end
 	if args.set2 ~= nil then setCheckBox(c.set2Enabled, args.set2, "Weapon set 2") end
 	if args.label ~= nil then c.groupLabel:SetText(tostring(args.label), true) end

@@ -1,5 +1,5 @@
-// Skills tab (in-game style skill rows with support sockets) and the sidebar main-skill panel.
-// All edits go to bridge commands that drive PoB's own SkillsTab / sidebar controls.
+// Skills tab: in-game style skill rows with support sockets, and the main skill's options and stats.
+// All edits go to bridge commands that drive PoB's own SkillsTab controls.
 // Gem icons come from /gem-icons (tools/gem-icons/fetch.mjs); hover text is PoB's own gem tooltip.
 
 import { colored, stripCodes } from "./pobtext";
@@ -24,7 +24,6 @@ export type SkillGroup = {
   label: string;
   customLabel?: string;
   enabled: boolean;
-  includeInFullDPS: boolean;
   main: boolean;
   mainActiveSkill: number;
   activeSkills: string[];
@@ -273,11 +272,10 @@ export class SkillsView {
     const actions = h(
       "div",
       { className: "row-actions" },
-      chip(g.main ? "★ Main" : "☆ Main", g.main, "Calculate this skill in the sidebar", () => this.call("setMainSkill", { group: g.index })),
+      chip(g.main ? "★ Main" : "☆ Main", g.main, "Make this the main skill: its options and stats appear here", () => this.call("setMainSkill", { group: g.index })),
       chip(g.enabled ? "On" : "Off", g.enabled, "Enable or disable this skill", () => this.call("setSkillGroup", { group: g.index, enabled: !g.enabled })),
       chip("Set I", g.set1, "Use with weapon set I", () => this.call("setSkillGroup", { group: g.index, set1: !g.set1 })),
       chip("Set II", g.set2, "Use with weapon set II", () => this.call("setSkillGroup", { group: g.index, set2: !g.set2 })),
-      chip("Full DPS", g.includeInFullDPS, "Include in Full DPS", () => this.call("setSkillGroup", { group: g.index, includeInFullDPS: !g.includeInFullDPS })),
       g.source
         ? h("span", { className: "muted small source" }, "From item")
         : chip("✕", false, "Remove skill", () => {
