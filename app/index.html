@@ -54,16 +54,22 @@
 
     <section id="start" class="start" aria-label="Start a build" hidden>
       <h2>Start a build</h2>
-      <button id="start-new" class="start-choice"><strong>New character</strong><span class="muted small">Begin from an empty tree</span></button>
+      <button id="start-new" class="start-choice card"><strong>New character</strong><span class="muted small">Begin from an empty tree</span></button>
       <div id="start-classes" class="start-classes" role="group" aria-label="Choose a class" hidden></div>
-      <button id="start-pob" class="start-choice"><strong>Import existing character from PoB</strong><span class="muted small">Sign in and import in Path of Building</span></button>
-      <label class="button start-choice"><strong>Import existing character from XML file</strong><span class="muted small">A build file from PoB, Maxroll or another site</span><input id="open-file" type="file" accept=".xml" hidden /></label>
+      <button id="start-pob" class="start-choice card"><strong>Import existing character from PoB</strong><span class="muted small">Sign in and import in Path of Building</span></button>
+      <label class="button start-choice card"><strong>Import existing character from XML file</strong><span class="muted small">A build file from PoB, Maxroll or another site</span><input id="open-file" type="file" accept=".xml" hidden /></label>
     </section>
 
     <main hidden>
       <aside aria-label="Character">
         <h2>Character</h2>
         <div id="character" class="character"></div>
+        <section class="performance" aria-labelledby="performance-title">
+          <h2 id="performance-title">Performance</h2>
+          <div id="full-dps" class="encounter" hidden></div>
+          <div id="encounter" class="encounter" hidden></div>
+          <div id="survival" class="encounter" hidden></div>
+        </section>
         <section id="warnings" aria-label="Problems with this build" hidden></section>
       </aside>
 
@@ -75,11 +81,11 @@
 
         <section id="tab-tree" class="tab tree-tab" aria-label="Passive tree">
           <div class="tree-toolbar">
-            <button id="fit-tree">Fit</button>
+            <button id="fit-tree">Fit to view</button>
           </div>
           <canvas id="tree"></canvas>
           <div id="tree-tooltip" class="tooltip" hidden></div>
-          <div id="tree-stats" class="tree-stats" aria-label="Stats from the passive tree"></div>
+          <div id="tree-stats" class="tree-stats card" aria-label="Stats from the passive tree"></div>
         </section>
 
         <!-- as in game: skills on the left, equipment on the right -->
@@ -95,6 +101,6 @@
     </main>
 
     <div id="status" role="status">Starting calculation engine…</div>
-    <div id="toast" class="toast" role="status" hidden></div>
+    <div id="toast" class="toast card" role="status" hidden></div>
   </body>
 </html>

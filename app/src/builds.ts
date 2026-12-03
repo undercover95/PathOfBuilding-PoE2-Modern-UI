@@ -229,7 +229,7 @@ Add it anyway?`)) {
         const art = this.art(b.className, b.ascendClassName);
         return h(
           "div",
-          { className: `build-tab${on ? " on" : ""}` },
+          { className: `build-tab card${on ? " on" : ""}` },
           h(
             "button",
             { type: "button", className: "build-open", ariaCurrent: on ? "page" : null, onclick: () => void this.select(b.id) },

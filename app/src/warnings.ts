@@ -1,6 +1,6 @@
 // PoB's warnings (Build.lua), each with what it means and what to do about it.
 
-import { h } from "./dom";
+import { explain, h, hideExplanation } from "./dom";
 
 // [part of PoB's message, heading, explanation]. First match wins; unknown messages show PoB's text alone.
 const KNOWN: [RegExp, string, string][] = [
@@ -18,32 +18,15 @@ const KNOWN: [RegExp, string, string][] = [
   [/exceeding augment limit/, "Rune or augment limit", "This rune or augment is socketed more often than allowed. Replace the extra one."],
 ];
 
-// the solution, shown beside a card while it is hovered or focused
-const tip = h("div", { id: "warning-tip", className: "tooltip warning-tip", hidden: true, role: "tooltip" });
-document.body.append(tip);
-
-function showTip(card: HTMLElement, text: string) {
-  tip.textContent = text;
-  tip.hidden = false;
-  const box = card.getBoundingClientRect();
-  tip.style.left = `${box.right + 8}px`;
-  tip.style.top = `${Math.max(8, Math.min(box.top, innerHeight - tip.offsetHeight - 8))}px`;
-}
-
 export function renderWarnings(root: HTMLElement, warnings: string[]) {
-  tip.hidden = true;
+  hideExplanation();
   root.hidden = !warnings.length;
   root.replaceChildren(
     h("h2", {}, `Problems (${warnings.length})`),
     ...warnings.map((message) => {
       const known = KNOWN.find(([pattern]) => pattern.test(message));
-      const card = h("article", { className: "warning" }, h("strong", {}, known?.[1] ?? "Warning"), h("p", {}, message));
-      if (known) {
-        card.tabIndex = 0;
-        card.setAttribute("aria-describedby", tip.id);
-        card.onmouseenter = card.onfocus = () => showTip(card, known[2]);
-        card.onmouseleave = card.onblur = () => (tip.hidden = true);
-      }
+      const card = h("article", { className: "warning card" }, h("strong", {}, known?.[1] ?? "Warning"), h("p", {}, message));
+      if (known) explain(card, known[2]);
       return card;
     }),
   );

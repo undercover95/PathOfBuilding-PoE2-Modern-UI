@@ -43,3 +43,36 @@ export function keepOpenOnHover(card: HTMLElement, hide: () => void, graceMs = 2
   card.addEventListener("mouseleave", leave);
   return { leave, stay };
 }
+
+// one explanation card, shown beside whatever is hovered or focused
+const tip = h("div", { id: "explain-tip", className: "tooltip explain-tip", hidden: true, role: "tooltip" });
+document.body.append(tip);
+
+export const hideExplanation = () => void (tip.hidden = true);
+
+export function explain(target: HTMLElement, text: string) {
+  const show = () => {
+    tip.textContent = text;
+    tip.hidden = false;
+    const box = target.getBoundingClientRect();
+    tip.style.left = `${box.right + 8}px`;
+    tip.style.top = `${Math.max(8, Math.min(box.top, innerHeight - tip.offsetHeight - 8))}px`;
+  };
+  target.tabIndex = 0;
+  target.setAttribute("aria-describedby", tip.id);
+  target.onmouseenter = target.onfocus = show;
+  target.onmouseleave = target.onblur = hideExplanation;
+}
+
+/** A destructive button that asks for a second click instead of a dialog; resets after a few seconds. */
+export function confirmButton(label: string, action: () => unknown) {
+  const button = h("button", { type: "button", className: "tbtn ghost danger remove-all", textContent: label });
+  const reset = () => (button.classList.remove("confirm"), (button.textContent = label));
+  button.onclick = () => {
+    if (button.classList.contains("confirm")) return void (reset(), action());
+    button.classList.add("confirm");
+    button.textContent = "Click again to remove";
+    setTimeout(reset, 3000);
+  };
+  return button;
+}

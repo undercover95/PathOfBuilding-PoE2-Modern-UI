@@ -3,17 +3,20 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { TreeView, type TreeData, type TreeState } from "./tree";
 import { colored, stripCodes } from "./pobtext";
-import { h, keepOpenOnHover, wheelScrolls } from "./dom";
+import { explain, h, keepOpenOnHover, wheelScrolls } from "./dom";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { SkillsView, type SkillGroup, type MainSkill, type StatRow } from "./skills";
 import { ItemsView, type Equipment } from "./items";
 import { Builds } from "./builds";
 import { renderWarnings } from "./warnings";
+import { scheduleEncounter } from "./encounter";
+import { renderSurvival, type MaxHit } from "./survival";
 
 type Summary = {
   tree: TreeState;
   className: string;
   league?: string;
+  maxHits?: MaxHit[];
   ascendClassName: string;
   level: number;
   character: StatRow[];
@@ -165,6 +168,16 @@ function helpRow(key: string, label: string, ...value: (Node | string)[]) {
   return [dt, dd];
 }
 
+/** Full DPS heads the Performance group; hidden when PoB has none. */
+function renderFullDps(rows: StatRow[]) {
+  const root = $("full-dps"), dps = rows.find((r) => r.key === "FullDPS");
+  root.hidden = !dps;
+  if (!dps) return root.replaceChildren();
+  const card = h("article", { className: "fact card" }, h("span", { className: "fact-label card-label" }, "Full DPS"), h("span", { className: "fact-value" }, h("b", {}, colored(dps.value))));
+  explain(card, CHARACTER_HELP.FullDPS);
+  root.replaceChildren(card);
+}
+
 function renderCharacter(rows: StatRow[]) {
   resPop.hidden = true; // its tile is about to be replaced
   const stat = (key: string) => rows.find((r) => r.key === key);
@@ -172,33 +185,27 @@ function renderCharacter(rows: StatRow[]) {
   const root = $("character");
   root.replaceChildren();
 
-  const cards = el("div", "char-cards");
-  const card = (label: string, ...value: (Node | string)[]) => {
-    const c = el("div", "char-card", el("span", "muted small", label), el("strong", "", ...value));
-    cards.append(c);
-    return c;
-  };
-  if (stat("FullDPS")) card("Full DPS", value("FullDPS")).title = CHARACTER_HELP.FullDPS;
-  for (const [key, label] of [["Life", "Life"], ["EnergyShield", "Energy shield"], ["Mana", "Mana"], ["Ward", "Runic ward"]]) {
-    if (stat(key)) card(label, value(key)).title = CHARACTER_HELP[key];
+  const main = el("dl", "char-list");
+  for (const [key, label] of [["Life", "Life"], ["EnergyShield", "Energy shield"], ["Evasion", "Evasion rating"], ["Mana", "Mana"], ["Ward", "Runic ward"]]) {
+    if (stat(key)) main.append(...helpRow(key, label, value(key)));
   }
   if (stat("Spirit")) {
     // unreserved / total; PoB hides "unreserved" when nothing is reserved
-    card("Spirit", stat("SpiritUnreserved") ? value("SpiritUnreserved") : value("Spirit"), " / ", value("Spirit")).title = CHARACTER_HELP.Spirit;
+    main.append(...helpRow("Spirit", "Spirit", stat("SpiritUnreserved") ? value("SpiritUnreserved") : value("Spirit"), " / ", value("Spirit")));
   }
-  root.append(cards);
+  root.append(main);
 
   const res = el("div", "char-res");
   for (const [key, cls, label] of [["FireResist", "fire", "Fire"], ["ColdResist", "cold", "Cold"], ["LightningResist", "lightning", "Lightning"], ["ChaosResist", "chaos", "Chaos"]]) {
     const over = stat(key)?.over;
-    const r = el("div", `res ${cls}`, el("span", "small res-label", resIcon(cls), label), el("strong", "", value(key), over ? el("span", "over", colored(over)) : ""));
+    const r = el("div", `res card ${cls}`, el("span", "small res-label", resIcon(cls), label), el("strong", "", value(key), over ? el("span", "over", colored(over)) : ""));
     attachResPopover(r, key, label);
     res.append(r);
   }
   root.append(el("h3", "", "Resistances"), res);
 
   const list = el("dl", "char-list");
-  for (const [key, label] of [["Evasion", "Evasion"], ["Armour", "Armour"], ["TotalEHP", "Effective HP"], ["EffectiveMovementSpeedMod", "Movement speed"]]) {
+  for (const [key, label] of [["Armour", "Armour"], ["TotalEHP", "Effective HP"], ["EffectiveMovementSpeedMod", "Movement speed"]]) {
     if (stat(key)) list.append(...helpRow(key, label, value(key)));
   }
   if (stat("Str") || stat("Dex") || stat("Int")) {
@@ -209,7 +216,12 @@ function renderCharacter(rows: StatRow[]) {
   // per-second recovery; PoB hides a row that is zero (e.g. ES regen without energy shield)
   const recovery = el("dl", "char-list");
   for (const [key, label] of [["LifeRegenRecovery", "Life regen"], ["ManaRegenRecovery", "Mana regen"], ["EnergyShieldRegenRecovery", "ES regen"], ["NetLifeRegen", "Net life recovery"]]) {
-    if (stat(key)) recovery.append(...helpRow(key, label, value(key)));
+    if (!stat(key)) continue;
+    // life and mana regen also as a share of the maximum pool per second
+    const pool = key === "LifeRegenRecovery" ? "Life" : key === "ManaRegenRecovery" ? "Mana" : "";
+    const num = (k: string) => Number(stripCodes(stat(k)?.value ?? "").split(",").join(""));
+    const share = pool ? (num(key) / num(pool)) * 100 : NaN;
+    recovery.append(...helpRow(key, label, value(key), Number.isFinite(share) ? el("span", "over", `(${share.toFixed(1)}%)`) : ""));
   }
   if (recovery.childElementCount) root.append(el("h3", "", "Recovery"), recovery);
 }
@@ -251,9 +263,12 @@ function render(s: Summary) {
   treeView.setState(s.tree);
 
   renderCharacter(s.character);
+  renderFullDps(s.character);
   renderTreeStats(s.treeStats);
 
   renderWarnings($("warnings"), s.warnings);
+  scheduleEncounter($("encounter"), call);
+  renderSurvival($("survival"), s.maxHits);
 
   skillsView.render(s.skills, s.mainSkill, s.mainSkillStats, s.minionStats);
   itemsView.render(s.equipment);

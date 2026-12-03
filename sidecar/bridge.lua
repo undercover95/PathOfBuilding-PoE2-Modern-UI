@@ -210,6 +210,16 @@ local function resistSources(player)
 	return out
 end
 
+-- The biggest single hit of each damage type the character survives, in PoB's sidebar order.
+local function maxHits(out)
+	local hits = { }
+	for _, kind in ipairs({ "Physical", "Fire", "Cold", "Lightning", "Chaos" }) do
+		local value = out[kind.."MaximumHitTaken"]
+		if value and value < math.huge then table.insert(hits, { kind = kind, value = value }) end -- immune: no limit
+	end
+	return hits
+end
+
 local function summary()
 
 	-- Equipment: the gear slots PoB currently shows (not tree jewel sockets), and every item in the
@@ -324,6 +334,7 @@ local function summary()
 			used = used,
 			ascUsed = ascUsed,
 		},
+		maxHits = maxHits(out),
 		league = build.importTab.lastLeague, -- as of the last account import; nil otherwise
 		className = build.spec.curClassName,
 		ascendClassName = build.spec.curAscendClassName,
@@ -718,6 +729,20 @@ function handlers.deleteItem(args)
 	return summary()
 end
 
+-- Every item of the build, equipped or not. Jewels stay: they belong to the passive tree,
+-- and deleting one unallocates the passives that depend on it.
+function handlers.removeAllItems()
+	local doomed = { }
+	for _, item in pairs(build.itemsTab.items) do
+		if item.type ~= "Jewel" then table.insert(doomed, item) end
+	end
+	for _, item in ipairs(doomed) do build.itemsTab:DeleteItem(item, true) end
+	build.itemsTab:PopulateSlots()
+	build.itemsTab:AddUndoState()
+	recalc()
+	return summary()
+end
+
 function handlers.addSkill(args)
 	assert(type(args.text) == "string" and args.text ~= "", "args.text must be a skill line, e.g. 'Spark 20/0  1'")
 	local before = #build.skillsTab.socketGroupList
@@ -788,6 +813,16 @@ function handlers.removeSkillGroup(args)
 	local group = skillGroup(index)
 	assert(not group.source, "this skill comes from an item and can't be removed")
 	removeGroupAt(index) -- the UI confirms
+	build.skillsTab:AddUndoState()
+	recalc()
+	return summary()
+end
+
+-- Every skill except those granted by items, which go with their item.
+function handlers.removeAllSkills()
+	for i = #build.skillsTab.socketGroupList, 1, -1 do
+		if not build.skillsTab.socketGroupList[i].source then removeGroupAt(i) end
+	end
 	build.skillsTab:AddUndoState()
 	recalc()
 	return summary()
@@ -898,6 +933,51 @@ end
 
 -- DPS of every enabled group as if it were the main skill, via PoB's calculator override
 -- (the same one Full DPS uses: mainSocketGroup + that group's weapon set). Doesn't change the build.
+-- Facts for judging a build: every skill's damage against a pinnacle boss and against normal monsters,
+-- with its reach. PoB has no bossing or clearing rating, so none is made up here.
+-- shortcut: each group counts with its currently selected skill only.
+function handlers.encounter()
+	local input = build.configTab.input
+	local chosen = input.enemyIsBoss
+	local rows, byGroup = { }, { }
+	local function pass(enemy, key)
+		input.enemyIsBoss = enemy
+		build.configTab:BuildModList()
+		local calcFunc = build.calcsTab:GetMiscCalculator()
+		for i, group in ipairs(build.skillsTab.socketGroupList) do
+			if group.enabled ~= false and group.displaySkillList and group.displaySkillList[1] then
+				local out = calcFunc({ mainSocketGroup = i, weaponSet = group.usingSkillSet }, false)
+				local dps = out.CombinedDPS or out.TotalDPS
+				if dps and dps >= 1 then
+					local row = byGroup[i]
+					if not row then
+						local effect = group.displaySkillList[group.mainActiveSkill or 1].activeEffect
+						row = {
+							name = effect.grantedEffect.name,
+							gemId = effect.srcInstance and effect.srcInstance.gemId,
+							area = out.AreaOfEffectRadiusMetres, projectiles = out.ProjectileCount,
+							pierce = out.PierceCountString, fork = out.ForkCountString, chain = out.ChainMaxString,
+						}
+						byGroup[i] = row
+						table.insert(rows, row)
+					end
+					row[key] = dps
+				end
+			end
+		end
+	end
+	local ok, err = pcall(function()
+		pass("Pinnacle", "boss")
+		pass("None", "normal")
+	end)
+	-- put the build's own enemy setting back, whatever happened
+	input.enemyIsBoss = chosen
+	build.configTab:BuildModList()
+	recalc()
+	assert(ok, err)
+	return rows
+end
+
 function handlers.skillDps()
 	local calcFunc = build.calcsTab:GetMiscCalculator()
 	local result = { }

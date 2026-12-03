@@ -2,7 +2,7 @@
 // All edits go to bridge commands that drive PoB's own SkillsTab controls.
 // Gem icons come from /gem-icons (tools/gem-icons/fetch.mjs); hover text is PoB's own gem tooltip.
 
-import { h, keepOpenOnHover, wheelScrolls } from "./dom";
+import { confirmButton, h, keepOpenOnHover, wheelScrolls } from "./dom";
 import { colored, stripCodes, tooltipNodes, type TipLine } from "./pobtext";
 
 export type Attr = "str" | "dex" | "int";
@@ -67,7 +67,7 @@ const gemIcons: Promise<Record<string, string>> = fetch("/gem-icons/manifest.jso
   .catch(() => ({}));
 let iconFiles: Record<string, string> = {};
 gemIcons.then((m) => (iconFiles = m));
-const iconUrl = (gemId?: string) => (gemId && iconFiles[gemId] ? `/gem-icons/${iconFiles[gemId]}` : undefined);
+export const iconUrl = (gemId?: string) => (gemId && iconFiles[gemId] ? `/gem-icons/${iconFiles[gemId]}` : undefined);
 
 /** Gem art if we have it, else the two-letter glyph. */
 function gemFace(gemId: string | undefined, name: string) {
@@ -306,6 +306,8 @@ export class SkillsView {
     this.root.replaceChildren(
       ...(rows.length ? rows : [h("p", { className: "muted" }, "No skills yet. Add one, or import a character.")]),
       add,
+      // item-granted skills stay, so offer this only when there is something else
+      ...(this.groups.some((g) => !g.source) ? [confirmButton("Remove all skills", () => this.call("removeAllSkills"))] : []),
     );
   }
 
@@ -356,7 +358,7 @@ export class SkillsView {
     // Clicking anywhere on the card (not one of its buttons) makes this the main skill.
     const row = h(
       "div",
-      { className: `skill-row${g.main ? " main" : ""}${g.enabled ? "" : " off"}`, title: g.main ? "" : "Click to make this the main skill" },
+      { className: `skill-row card${g.main ? " main" : ""}${g.enabled ? "" : " off"}`, title: g.main ? "" : "Click to make this the main skill" },
       tile,
       h(
         "div",

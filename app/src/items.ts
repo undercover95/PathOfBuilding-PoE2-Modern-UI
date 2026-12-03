@@ -2,7 +2,7 @@
 // with inline editing. Every preview is PoB's own item tooltip (bridge itemTooltip), including its
 // stat comparison, so unsaved edits show their impact on the build before saving.
 
-import { h, keepOpenOnHover, wheelScrolls } from "./dom";
+import { confirmButton, h, keepOpenOnHover, wheelScrolls } from "./dom";
 import { stripCodes, tooltipNodes, type TipLine } from "./pobtext";
 import { itemArtUrl } from "./itemart";
 
@@ -152,6 +152,8 @@ export class ItemsView {
   private attachHover(target: HTMLElement, id: number | undefined, slot: string | undefined, compareTo?: number, compareLabel?: string) {
     if (!id) return;
     target.addEventListener("mouseenter", () => {
+      // the item open in the editor is already on screen: no popover over it
+      if (this.open && id === this.itemId) return this.hideHover();
       this.hoverKeep.stay();
       this.hoverTarget = target;
       const key = `${id}|${slot ?? ""}|${compareTo ?? ""}`;
@@ -281,6 +283,7 @@ export class ItemsView {
     const height = this.root.querySelector<HTMLElement>(".item-sheet")?.offsetHeight;
     // the sheet lies over the equipment view, so what's under it never moves
     const under = [this.inventory(), h("p", { className: "muted small sheet-hint" }, "Click a slot to see its items, edit them or evaluate a new one.")];
+    if (this.eq.items.some((i) => i.fits.length)) under.push(confirmButton("Remove all items", () => this.run("removeAllItems", {})));
     if (!this.open) {
       this.root.replaceChildren(...under);
       this.impact(undefined);
@@ -399,7 +402,7 @@ export class ItemsView {
       this.attachHover(chip, item.id, this.slot, compareTo, compareTo ? label.get(compareTo) : undefined);
       const equip = !here && this.slot ? tbtn("", "swap", () => this.run("equipItem", { slot: this.slot, id: item.id }), "icon-only version-equip", "Equip") : null;
       equip?.setAttribute("aria-label", `Equip ${item.name}`);
-      col.append(h("div", { className: "version-row" }, chip, equip));
+      col.append(h("div", { className: "version-row card" }, chip, equip));
     }
     col.append(
       h(
