@@ -37,7 +37,8 @@ button, .button, input, textarea {
 button, .button { cursor: pointer; }
 button:hover, .button:hover { border-color: var(--accent); }
 button:focus-visible, .button:focus-within, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-body.busy button { pointer-events: none; opacity: .6; }
+/* steppers stay clickable: their changes queue behind the running call (see call() in main.ts) */
+body.busy button:not(.stepper button) { pointer-events: none; opacity: .6; }
 
 #status { padding: 4px 16px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--border); white-space: pre-wrap; max-height: 30vh; overflow: auto; }
 #status.error { color: var(--danger); }
@@ -133,7 +134,7 @@ select { font: inherit; color: var(--text); background: var(--panel-2); border: 
 /* hover captions, gem editor and gem search */
 .skill-caption { position: fixed; z-index: 50; max-width: 420px; pointer-events: auto; }
 .skill-caption .warn { color: var(--danger); }
-.popover { position: fixed; z-index: 40; width: 320px; max-height: 60vh; overflow: auto; display: grid; gap: 8px; padding: 12px; background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, .5); }
+.popover { position: fixed; z-index: 55; width: 320px; max-height: 60vh; overflow: auto; display: grid; gap: 8px; padding: 12px; background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, .5); }
 .popover[hidden] { display: none; } /* display: grid above would otherwise override the hidden attribute */
 .pop-title { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--accent); }
 .pop-field { display: flex; justify-content: space-between; align-items: center; color: var(--muted); }
@@ -294,3 +295,4 @@ select { font: inherit; color: var(--text); background: var(--panel-2); border: 
 /* floating cards never run off the window: they scroll (mouse wheel over the hovered element) */
 .hover-card, .skill-caption { max-height: calc(100vh - 16px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--accent) transparent; }
 .tooltip { max-height: calc(100vh - 16px); overflow-y: auto; }
+.skill-caption .tip-edit { float: right; margin: 0 0 4px 8px; }

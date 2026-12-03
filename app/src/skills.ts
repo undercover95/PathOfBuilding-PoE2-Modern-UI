@@ -84,14 +84,19 @@ class Caption {
   constructor() {
     document.body.append(this.el);
   }
-  attach(target: HTMLElement, quick: string, opts: { load?: () => Promise<Tip>; icon?: string; hint?: string } = {}) {
+  private last?: { target: HTMLElement; opts: { load?: () => Promise<Tip>; icon?: string; hint?: string } };
+  private panel?: HTMLElement;
+  private pinned = false; // shown beside the open gem editor; hover elsewhere doesn't replace it
+  attach(target: HTMLElement, quick: string, opts: { load?: () => Promise<Tip>; icon?: string; hint?: string; edit?: () => void } = {}) {
     target.addEventListener("mouseenter", () => {
+      if (this.pinned) return;
       this.keep.stay();
       this.target = target;
-      this.show(target, [h("strong", {}, quick)], opts.icon, opts.hint);
+      this.last = { target, opts };
+      this.show(target, [h("strong", {}, quick)], opts.icon, opts.hint, false, opts.edit);
       opts.load?.()
         .then((tip) => {
-          if (this.target === target) this.show(target, this.lines(tip), opts.icon, opts.hint, tip.lineage);
+          if (this.target === target) this.show(target, this.lines(tip), opts.icon, opts.hint, tip.lineage, this.pinned ? undefined : opts.edit);
         })
         .catch(() => {});
     });
@@ -101,9 +106,10 @@ class Caption {
   private lines(tip: Tip) {
     return tooltipNodes(tip.lines);
   }
-  private show(target: HTMLElement, body: Node[], icon?: string, hint?: string, lineage?: boolean) {
+  private show(target: HTMLElement, body: Node[], icon?: string, hint?: string, lineage?: boolean, edit?: () => void) {
     this.el.className = `tooltip skill-caption${lineage ? " lineage" : ""}`;
     this.el.replaceChildren(
+      ...(edit ? [h("button", { type: "button", className: "chip tip-edit", textContent: "Edit", title: "Change level, quality or remove this gem", onclick: edit })] : []),
       ...(icon ? [h("img", { src: icon, alt: "", className: "tip-icon" })] : []),
       ...body,
       ...(hint ? [h("div", { className: "muted small tip-hint" }, hint)] : []),
@@ -116,9 +122,35 @@ class Caption {
     this.el.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - w - 8))}px`;
     this.el.style.top = `${r.bottom + ht + 8 > window.innerHeight ? Math.max(8, r.top - ht - 6) : r.bottom + 6}px`;
   }
-  hide() {
+  hide(force = false) {
+    if (this.pinned && !force) return;
+    this.pinned = false;
     this.target = undefined;
     this.el.hidden = true;
+  }
+  /** Reload the pinned card (after its gem was edited), keeping it beside the editor. */
+  refresh() {
+    const last = this.last, panel = this.panel;
+    if (!this.pinned || !last?.opts.load || !panel) return;
+    last.opts.load().then((tip) => {
+      if (!this.pinned) return;
+      const scroll = this.el.scrollTop;
+      this.show(last.target, this.lines(tip), last.opts.icon, last.opts.hint, tip.lineage);
+      this.pinBeside(panel);
+      this.el.scrollTop = scroll;
+    }).catch(() => {});
+  }
+  /** Keep the card open next to `panel` (the gem editor), right of it or left when there's no room. */
+  pinBeside(panel: HTMLElement) {
+    if (this.el.hidden) return;
+    this.pinned = true;
+    this.panel = panel;
+    this.el.querySelector(".tip-edit")?.remove();
+    const p = panel.getBoundingClientRect();
+    const w = this.el.offsetWidth, ht = this.el.offsetHeight;
+    const left = p.right + 8 + w <= window.innerWidth ? p.right + 8 : Math.max(8, p.left - w - 8);
+    this.el.style.left = `${left}px`;
+    this.el.style.top = `${Math.max(8, Math.min(p.top, window.innerHeight - ht - 8))}px`;
   }
 }
 
@@ -128,7 +160,8 @@ class Popover {
   constructor() {
     document.body.append(this.el);
     document.addEventListener("mousedown", (e) => {
-      if (!this.el.hidden && !this.el.contains(e.target as Node)) this.close();
+      // the gem card pinned beside the editor counts as part of it (it can be scrolled)
+      if (!this.el.hidden && !this.el.contains(e.target as Node) && !(e.target as Element).closest?.(".skill-caption")) this.close();
     });
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") this.close();
@@ -140,9 +173,12 @@ class Popover {
     const r = anchor.getBoundingClientRect();
     const w = this.el.offsetWidth, ht = this.el.offsetHeight;
     this.el.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - w - 8))}px`;
-    this.el.style.top = `${r.bottom + ht + 8 > window.innerHeight ? Math.max(8, r.top - ht - 6) : r.bottom + 6}px`;
+    const below = r.bottom + ht + 8 > window.innerHeight ? Math.max(8, r.top - ht - 6) : r.bottom + 6;
+    this.el.style.top = `${Math.max(8, Math.min(below, window.innerHeight - ht - 8))}px`; // never off-screen
   }
+  onClose?: () => void;
   close() {
+    if (!this.el.hidden) this.onClose?.();
     this.el.hidden = true;
   }
 }
@@ -150,10 +186,11 @@ class Popover {
 /** − value + control. */
 function stepper(value: number, min: number, max: number, onChange: (v: number) => void, label: string) {
   const input = h("input", { type: "number", value: String(value), min: String(min), max: String(max), ariaLabel: label });
+  let current = value; // compare with the last value sent, not the one the editor opened with
   const set = (v: number) => {
     const clamped = Math.max(min, Math.min(max, Math.round(v)));
     input.value = String(clamped);
-    if (clamped !== value) onChange(clamped);
+    if (clamped !== current) onChange((current = clamped));
   };
   input.onchange = () => set(Number(input.value));
   return h(
@@ -173,7 +210,7 @@ export class SkillsView {
   private dps: Record<string, number> = {};
   private catalog?: CatalogGem[];
   private caption = new Caption();
-  private popover = new Popover();
+  private popover = Object.assign(new Popover(), { onClose: () => this.caption.hide(true) });
   private dpsTimer = 0;
   // PoB tooltips: socketed gems depend on the build, so that cache is reset on every render;
   // catalogue gems (search list) don't, so theirs is kept.
@@ -259,7 +296,7 @@ export class SkillsView {
 
     const chip = (label: string, on: boolean, title: string, onclick: () => void, extra = "") =>
       h("button", { type: "button", className: `chip${on ? " on" : ""}${extra}`, textContent: label, title, ariaPressed: String(on), onclick });
-    const onOff = chip(g.enabled ? "On" : "Off", g.enabled, "Enable or disable this skill", () => this.call("setSkillGroup", { group: g.index, enabled: !g.enabled }));
+    const onOff = chip(g.enabled ? "Enabled" : "Disabled", g.enabled, "Enable or disable this skill", () => this.call("setSkillGroup", { group: g.index, enabled: !g.enabled }));
     // the "from item" note replaces the remove button, so it lives with it
     const remove = g.source
       ? h("span", { className: "muted small source" }, "From item")
@@ -307,17 +344,19 @@ export class SkillsView {
 
   private captionFor(el: HTMLElement, gem: Gem | undefined, g: SkillGroup) {
     if (!gem) return this.caption.attach(el, stripCodes(g.label));
-    const notes = [!gem.enabled && "Disabled", gem.error && stripCodes(gem.error), "Click to edit"].filter(Boolean).join(" · ");
+    const notes = [!gem.enabled && "Disabled", gem.error && stripCodes(gem.error), ].filter(Boolean).join(" · ");
     this.caption.attach(el, gem.name, {
       icon: iconUrl(gem.gemId),
       hint: notes,
       load: () => this.tip(this.tips, `${g.index}:${gem.index}`, { group: g.index, gem: gem.index }),
+      edit: () => this.openGem(el, g, gem),
     });
   }
 
   private openGem(anchor: HTMLElement, g: SkillGroup, gem: Gem) {
     const info = this.catalog?.find((c) => c.id === gem.gemId);
-    const set = (args: Record<string, unknown>) => this.call("setGem", { group: g.index, gem: gem.index, ...args });
+    const set = (args: Record<string, unknown>) =>
+      this.call("setGem", { group: g.index, gem: gem.index, ...args }).then((r) => (this.caption.refresh(), r));
     const toggle = h("button", {
       type: "button",
       className: `chip${gem.enabled ? " on" : ""}`,
@@ -335,10 +374,11 @@ export class SkillsView {
       anchor,
       h("div", { className: "pop-title" }, h("span", { className: `dot ${gem.attr ?? ""}` }), gem.name),
       info?.tags ? h("div", { className: "muted small" }, info.tags) : h("span"),
-      h("label", { className: "pop-field" }, "Level", stepper(gem.level, 1, 40, (v) => set({ level: v }), "level")),
-      h("label", { className: "pop-field" }, "Quality", stepper(gem.quality, 0, 23, (v) => set({ quality: v }), "quality")),
+      h("div", { className: "pop-field" }, "Level", stepper(gem.level, 1, 40, (v) => set({ level: v }), "level")),
+      h("div", { className: "pop-field" }, "Quality", stepper(gem.quality, 0, 23, (v) => set({ quality: v }), "quality")),
       h("div", { className: "pop-actions" }, toggle, remove),
     );
+    this.caption.pinBeside(this.popover.el); // the gem's card stays readable next to its editor
   }
 
   /** Searchable gem picker: matches name words, tags, or initials ("ctf" -> Cold to Fire). */
@@ -398,6 +438,7 @@ export class SkillsView {
       else if (e.key === "Enter") (e.preventDefault(), choose(results[active]));
     };
     update();
+    this.caption.hide(true); // the hover card would sit over the search
     this.popover.open(anchor, input, list);
     input.focus();
   }

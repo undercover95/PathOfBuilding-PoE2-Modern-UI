@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- App icon source: `npx tauri icon src-tauri/app-icon.svg` regenerates src-tauri/icons -->
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="40%" r="75%">
+      <stop offset="0" stop-color="#2a2f3a"/>
+      <stop offset="1" stop-color="#0f1115"/>
+    </radialGradient>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#f3d58e" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#c8a45a" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f1d898"/>
+      <stop offset="1" stop-color="#b08a3e"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="32" y="32" width="960" height="960" rx="210" fill="url(#bg)"/>
+  <rect x="32" y="32" width="960" height="960" rx="210" fill="none" stroke="#c8a45a" stroke-opacity=".55" stroke-width="12"/>
+
+  <!-- orbit rings -->
+  <circle cx="512" cy="512" r="300" fill="none" stroke="#c8a45a" stroke-opacity=".35" stroke-width="14"/>
+  <circle cx="512" cy="512" r="170" fill="none" stroke="#c8a45a" stroke-opacity=".25" stroke-width="10" stroke-dasharray="30 26"/>
+
+  <!-- allocated path: curved links along the outer orbit and spokes in -->
+  <g fill="none" stroke="url(#gold)" stroke-width="22" stroke-linecap="round">
+    <path d="M 252 362 A 300 300 0 0 1 512 212"/>
+    <path d="M 512 212 A 300 300 0 0 1 772 362"/>
+    <path d="M 512 212 L 512 342"/>
+    <path d="M 772 662 L 659 597"/>
+    <path d="M 252 362 L 365 427"/>
+  </g>
+  <path d="M 772 362 A 300 300 0 0 1 772 662" fill="none" stroke="#c8a45a" stroke-opacity=".45" stroke-width="14" stroke-linecap="round"/>
+
+  <!-- nodes -->
+  <g fill="#14161c" stroke="url(#gold)" stroke-width="16">
+    <circle cx="512" cy="212" r="40"/>
+    <circle cx="252" cy="362" r="34"/>
+    <circle cx="772" cy="362" r="34"/>
+    <circle cx="772" cy="662" r="34" stroke="#c8a45a" stroke-opacity=".55"/>
+    <circle cx="252" cy="662" r="34" stroke="#c8a45a" stroke-opacity=".55"/>
+    <circle cx="512" cy="812" r="34" stroke="#c8a45a" stroke-opacity=".55"/>
+  </g>
+
+  <!-- keystone in the centre -->
+  <circle cx="512" cy="512" r="230" fill="url(#glow)"/>
+  <path d="M 512 352 L 672 512 L 512 672 L 352 512 Z" fill="#14161c" stroke="url(#gold)" stroke-width="22" stroke-linejoin="round"/>
+  <path d="M 512 422 L 602 512 L 512 602 L 422 512 Z" fill="url(#gold)"/>
+</svg>
