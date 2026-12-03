@@ -20,8 +20,8 @@ vendor/PathOfBuilding-PoE2/src (PoB, untouched)
 - **Frontend** (`app/src`):
   - `main.ts`: header, character sidebar, tabs, import dialog, autosave/restore.
   - `tree.ts`: canvas passive tree.
-  - `skills.ts`: Skills tab.
-  - `items.ts`: Items tab (slots, item versions, PoB preview with inline editing).
+  - `skills.ts`: left half of the "Skills & items" tab.
+  - `items.ts`: right half of that tab (slots, item versions, PoB preview with inline editing).
   - `dom.ts`: the `h()` element builder shared by the views.
   - `pobtext.ts`: renders PoB's `^N` / `^xRRGGBB` colour codes.
   - `call()` in `main.ts` queues engine calls one at a time, because the engine is single-threaded. Any response that carries `character` is a build summary and re-renders the UI.

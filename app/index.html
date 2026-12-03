@@ -62,8 +62,7 @@
       <div class="content">
         <nav class="tabs" role="tablist">
           <button role="tab" data-tab="tree" aria-selected="true">Passive tree</button>
-          <button role="tab" data-tab="skills" aria-selected="false">Skills</button>
-          <button role="tab" data-tab="items" aria-selected="false">Items</button>
+          <button role="tab" data-tab="gear" aria-selected="false">Skills &amp; items</button>
         </nav>
 
         <section id="tab-tree" class="tab tree-tab" aria-label="Passive tree">
@@ -75,12 +74,14 @@
           <div id="tree-stats" class="tree-stats" aria-label="Stats from the passive tree"></div>
         </section>
 
-        <section id="tab-skills" class="tab skills-tab" hidden aria-label="Skills">
-          <div id="skills-view" class="skills-view"></div>
-        </section>
-
-        <section id="tab-items" class="tab items-tab" hidden aria-label="Items">
-          <div id="items-view" class="items-view"></div>
+        <!-- as in game: skills on the left, equipment on the right -->
+        <section id="tab-gear" class="tab gear-tab" hidden aria-label="Skills and items">
+          <div class="gear-col" aria-label="Skills">
+            <div id="skills-view" class="skills-view"></div>
+          </div>
+          <div class="gear-col" aria-label="Items">
+            <div id="items-view" class="items-view"></div>
+          </div>
         </section>
       </div>
     </main>

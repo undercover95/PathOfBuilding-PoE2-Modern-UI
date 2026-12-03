@@ -3,14 +3,16 @@
 // stat comparison, so unsaved edits show their impact on the build before saving.
 
 import { h, keepOpenOnHover, wheelScrolls } from "./dom";
-import { tooltipNodes, type TipLine } from "./pobtext";
+import { stripCodes, tooltipNodes, type TipLine } from "./pobtext";
 import { itemArtUrl } from "./itemart";
 
 export type EquipSlot = { name: string; label: string; itemId?: number };
 export type Item = { id: number; name: string; base?: string; rarity: string; fits: string[]; equipped: string[] };
 export type Equipment = { slots: EquipSlot[]; items: Item[] };
 type Call = (cmd: string, args?: Record<string, unknown>, quiet?: boolean) => Promise<unknown>;
-type Preview = { lines: TipLine[]; rarity: string };
+type Preview = { lines: TipLine[]; rarity: string; skills?: TipLine[][] }; // skills: granted by the item
+type Focused = { line: string; caret: number; draft?: string }; // draft: typed but not yet valid
+type Decorate = (lines: TipLine[], focused?: Focused) => void;
 type WithAdded = { addedItemId?: number };
 
 const RARITY: Record<string, string> = { NORMAL: "normal", MAGIC: "magic", RARE: "rare", UNIQUE: "unique", RELIC: "unique" };
@@ -62,6 +64,9 @@ export function nudgeNumber(line: string, caret: number, delta: number): { line:
   }
 }
 
+/** A mod line without its {tags} and numbers, to find the same mod in PoB's tooltip and in the item text. */
+const modKey = (line: string) => line.replace(/\{[^}]*\}/g, "").replace(/\(-?[\d.]+--?[\d.]+\)|[+-]?\d+(\.\d+)?/g, "#").trim();
+
 // Small line icons for the item toolbar (static, trusted markup).
 const ICONS: Record<string, string> = {
   edit: '<path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/>',
@@ -70,6 +75,7 @@ const ICONS: Record<string, string> = {
   equip: '<path d="M12 4v11"/><path d="M8 11l4 4 4-4"/><path d="M5 20h14"/>',
   unequip: '<path d="M12 15V4"/><path d="M8 8l4-4 4 4"/><path d="M5 20h14"/>',
   trash: '<path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/>',
+  swap: '<path d="M7 7h13"/><path d="M16 3l4 4-4 4"/><path d="M17 17H4"/><path d="M8 13l-4 4 4 4"/>',
   check: '<path d="M5 12l5 5L20 7"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
@@ -115,18 +121,26 @@ export class ItemsView {
   private eq: Equipment = { slots: [], items: [] };
   private slot?: string;
   private itemId?: number;
-  private editing?: { id: number; lines: string[] };
+  private editing?: { id: number; lines: string[]; saved: string };
   private previewSeq = 0;
   private previewTimer = 0;
   private pasting = false;
+  private open = false; // the bottom sheet with the slot's items
   // view mode: PoB's item card floats beside the hovered tile/chip; cached until the build changes
   private hoverCard = h("div", { className: "item-card hover-card", hidden: true, role: "tooltip" });
   private hoverTarget?: HTMLElement;
+  // as in PoB: hold Shift over an item card to see the skill the item grants
+  private skillCard = h("div", { className: "item-card hover-card skill-peek", hidden: true, role: "tooltip" });
+  private skillTips = new WeakMap<Element, TipLine[][]>();
   private hoverCache = new Map<string, Promise<Preview>>();
   private hoverKeep: { leave: () => void; stay: () => void };
 
-  constructor(private root: HTMLElement, private call: Call) {
-    document.body.append(this.hoverCard);
+  constructor(private root: HTMLElement, private call: Call, private impact: (args?: Record<string, unknown>) => void) {
+    document.body.append(this.hoverCard, this.skillCard);
+    const hide = () => (this.skillCard.hidden = true);
+    document.addEventListener("keydown", (e) => e.key === "Shift" && !e.repeat && this.showSkills());
+    document.addEventListener("keyup", (e) => e.key === "Shift" && hide());
+    window.addEventListener("blur", hide);
     this.hoverKeep = keepOpenOnHover(this.hoverCard, () => this.hideHover());
   }
 
@@ -150,6 +164,7 @@ export class ItemsView {
         if (this.hoverTarget !== target) return; // pointer already moved on
         this.hoverCard.className = `item-card hover-card ${RARITY[preview.rarity] ?? ""}`;
         this.hoverCard.replaceChildren(...tooltipNodes(preview.lines));
+        this.setSkills(this.hoverCard, preview);
         this.hoverCard.hidden = false;
         this.hoverCard.scrollTop = 0;
         // right of the element, or left of it when there's no room; kept inside the window
@@ -164,7 +179,28 @@ export class ItemsView {
     wheelScrolls(target, this.hoverCard);
   }
 
+  private showSkills() {
+    // only over a card, so Shift while typing elsewhere shows nothing
+    const card = this.hoverCard.hidden ? this.root.querySelector(".item-card:hover") : this.hoverCard;
+    const skills = card && this.skillTips.get(card);
+    if (!card || !skills) return;
+    this.skillCard.replaceChildren(...skills.flatMap((lines, i) => [...(i ? [h("hr")] : []), ...tooltipNodes(lines)]));
+    this.skillCard.style.left = "0px"; // measure at full width, not squeezed at its last position
+    this.skillCard.hidden = false;
+    const r = card.getBoundingClientRect();
+    const w = this.skillCard.offsetWidth, ht = this.skillCard.offsetHeight;
+    const left = r.left - w - 10 >= 8 ? r.left - w - 10 : Math.min(r.right + 10, window.innerWidth - w - 8);
+    this.skillCard.style.left = `${left}px`;
+    this.skillCard.style.top = `${Math.max(8, Math.min(r.top, window.innerHeight - ht - 8))}px`;
+  }
+
+  private setSkills(card: Element, preview: Preview) {
+    if (preview.skills) this.skillTips.set(card, preview.skills);
+    else this.skillTips.delete(card);
+  }
+
   private hideHover() {
+    this.skillCard.hidden = true;
     this.hoverTarget = undefined;
     this.hoverCard.hidden = true;
   }
@@ -194,11 +230,15 @@ export class ItemsView {
   }
 
   private select(slot: string | undefined, itemId: number | undefined): void {
-    if (this.editing && itemId !== this.editing.id && !confirm("Discard your unsaved item edits?")) return;
+    const dirty = this.editing && this.editing.lines.join("\n") !== this.editing.saved;
+    if (dirty && itemId !== this.editing!.id && !confirm("Discard your unsaved item edits?")) return;
     if (itemId !== this.editing?.id) this.editing = undefined;
+    this.open = true;
     this.slot = slot;
     this.itemId = itemId;
     this.draw();
+    // clicking an item goes straight to editing it
+    if (!this.editing && itemId) void this.startEdit(itemId);
   }
 
   /** Run an engine command; on success select the item it added (if any). */
@@ -217,9 +257,40 @@ export class ItemsView {
       .catch(() => { }); // call() already shows the error in the status bar
   }
 
+  private close() {
+    const dirty = this.editing && this.editing.lines.join(String.fromCharCode(10)) !== this.editing.saved;
+    if (dirty && !confirm("Discard your unsaved item edits?")) return;
+    this.editing = undefined;
+    this.open = this.pasting = false;
+    this.draw();
+  }
+
   private draw() {
     this.hideHover(); // the hovered element is about to be replaced
-    this.root.replaceChildren(this.inventory(), h("section", { className: "item-detail" }, this.versionsColumn(), this.previewColumn()));
+    // list and detail scroll on their own; keep both positions across redraws
+    const scrolled = [...(this.root.querySelector(".sheet-body")?.children ?? [])].map((c) => c.scrollTop);
+    // the sheet lies over the equipment view, so what's under it never moves
+    const under = [this.inventory(), h("p", { className: "muted small sheet-hint" }, "Click a slot to see its items, edit them or evaluate a new one.")];
+    if (!this.open) {
+      this.root.replaceChildren(...under);
+      this.impact(undefined);
+      return;
+    }
+    const body = h("div", { className: "sheet-body" }, this.versionsColumn(), this.pasting ? this.pasteBox() : this.previewColumn());
+    const sheet = h(
+      "section",
+      { className: "item-sheet", ariaLabel: "Items for this slot" },
+      h("header", { className: "sheet-head" }, h("strong", {}, this.slotInfo()?.label ?? "Items"), h("span", { className: "spacer" }), tbtn("Close", "close", () => this.close(), "ghost", "Close (Esc)")),
+      body,
+    );
+    // Esc closes the sheet, unless the editor or paste box already used it
+    sheet.addEventListener("keydown", (e) => e.key === "Escape" && !e.defaultPrevented && this.close());
+    this.root.replaceChildren(...under, sheet);
+    this.syncDirty();
+    [...body.children].forEach((c, i) => (c.scrollTop = scrolled[i] ?? 0));
+    // a selected version that isn't equipped: show what equipping it would do (edits report themselves)
+    const item = this.eq.items.find((i) => i.id === this.itemId);
+    if (!this.editing) this.impact(this.slot && item && !item.equipped.includes(this.slot) ? { id: item.id, slot: this.slot } : undefined);
   }
 
   /** Gear laid out like the in-game inventory; flasks and charms in a row below, other slots after. */
@@ -258,10 +329,10 @@ export class ItemsView {
       "button",
       {
         type: "button",
-        className: `gear-tile ${item ? RARITY[item.rarity] ?? "" : "empty"}${s.name === this.slot ? " on" : ""}`,
+        className: `gear-tile ${item ? RARITY[item.rarity] ?? "" : "empty"}${this.open && s.name === this.slot ? " on" : ""}`,
         title: item ? "" : title, // filled tiles show PoB's item card on hover instead
         ariaLabel: title,
-        ariaPressed: String(s.name === this.slot),
+        ariaPressed: String(this.open && s.name === this.slot),
         onclick: () => this.select(s.name, s.itemId ?? this.versionsFor(s.name)[0]?.id),
       },
       !item
@@ -285,8 +356,7 @@ export class ItemsView {
   }
 
   private versionsColumn() {
-    const slot = this.slotInfo();
-    const col = h("div", { className: "versions", role: "group", ariaLabel: "Items for this slot" }, h("h3", {}, slot ? slot.label : "Items"));
+    const col = h("div", { className: "versions", role: "group", ariaLabel: "Versions" });
     // number versions that share a name, so copies are told apart
     const seen = new Map<string, number>();
     const label = new Map<number, string>(); // "v2" etc., for copies that share a name
@@ -302,21 +372,35 @@ export class ItemsView {
       const state = here ? "Equipped" : "Not equipped";
       const chip = h(
         "button",
-        { type: "button", className: `version-btn${item.id === this.itemId ? " on" : ""}${here ? " equipped" : ""}`, onclick: () => this.select(this.slot, item.id) },
-        h("span", { className: RARITY[item.rarity] ?? "" }, item.name, n > 1 ? h("span", { className: "muted" }, ` · v${n}`) : null),
+        { type: "button", className: `version-btn${item.id === this.itemId && !this.pasting ? " on" : ""}${here ? " equipped" : ""}`, onclick: () => ((this.pasting = false), this.select(this.slot, item.id)) },
+        h("span", { className: RARITY[item.rarity] ?? "" }, shortName(item), n > 1 ? h("span", { className: "muted" }, ` · v${n}`) : null),
         h("span", { className: "muted small" }, state),
       );
       // compare with the selected version (also when it's the equipped one): this section comes first in
       // the card, while PoB's own "Equipping this item…" list is often long and cut off at the bottom
       const compareTo = selected && selected.id !== item.id ? selected.id : undefined;
+      itemArtUrl(shortName(item), item.base, item.rarity === "UNIQUE" || item.rarity === "RELIC").then((url) => {
+        if (!url) return;
+        chip.prepend(h("img", { src: url, alt: "", className: "version-art", draggable: false }));
+        chip.classList.add("has-art");
+      });
       this.attachHover(chip, item.id, this.slot, compareTo, compareTo ? label.get(compareTo) : undefined);
-      col.append(chip);
+      const equip = !here && this.slot ? tbtn("", "swap", () => this.run("equipItem", { slot: this.slot, id: item.id }), "icon-only version-equip", "Equip") : null;
+      equip?.setAttribute("aria-label", `Equip ${item.name}`);
+      col.append(h("div", { className: "version-row" }, chip, equip));
     }
-    if (!this.fitting().length) col.append(h("p", { className: "muted small" }, "No items for this slot yet."));
+    col.append(
+      h(
+        "button",
+        { type: "button", className: `version-btn add${this.pasting ? " on" : ""}`, title: "Paste an item copied from the game or a trade site to see if it's an upgrade", ariaExpanded: String(this.pasting), onclick: () => ((this.pasting = !this.pasting), this.draw()) },
+        h("span", {}, "+ Add item"),
+        h("span", { className: "muted small" }, "Paste and evaluate"),
+      ),
+    );
+    return col;
+  }
 
-    const addRow = h("div", { className: "versions-add" }, h("button", { type: "button", className: `add-item-btn${this.pasting ? " on" : ""}`, title: "Paste an item copied from the game or a trade site to see if it's an upgrade", ariaExpanded: String(this.pasting), onclick: () => ((this.pasting = !this.pasting), this.draw()) }, icon("plus"), h("span", {}, "Add / evaluate item")));
-    col.append(addRow);
-    if (this.pasting) {
+  private pasteBox() {
       const text = h("textarea", { rows: 7, spellcheck: false, placeholder: "Item Class: Wands\nRarity: Rare\n…", ariaLabel: "Item text" });
       const close = () => ((this.pasting = false), this.draw());
       const card = h("div", { className: "item-card" });
@@ -332,14 +416,13 @@ export class ItemsView {
         text.hidden = true;
         result.hidden = false;
         this.loadPreview(card, status, { text: toGameText(text.value), slot: this.slot });
+        if (this.slot) this.impact({ text: toGameText(text.value), slot: this.slot });
       };
       text.addEventListener("paste", () => setTimeout(evaluate));
       text.addEventListener("keydown", (e) => {
         if ((e.ctrlKey || e.metaKey) && e.key === "Enter") (e.preventDefault(), evaluate());
       });
-      addRow.addEventListener("keydown", (e) => e.key === "Escape" && (e.preventDefault(), close()));
-      addRow.append(
-        h(
+      const box = h(
           "div",
           { className: "paste-box" },
           h("div", { className: "paste-head" }, icon("clipboard"), h("strong", {}, "Evaluate an item"), h("span", { className: "spacer" }), tbtn("", "close", close, "ghost icon-only", "Close (Esc)")),
@@ -347,11 +430,10 @@ export class ItemsView {
           text,
           result,
           status,
-        ),
-      );
-      queueMicrotask(() => text.focus());
-    }
-    return col;
+        );
+    box.addEventListener("keydown", (e) => e.key === "Escape" && (e.preventDefault(), close()));
+    queueMicrotask(() => text.focus());
+    return box;
   }
 
   private previewColumn() {
@@ -366,43 +448,72 @@ export class ItemsView {
 
     if (this.editing?.id === item.id) {
       const editing = this.editing;
-      const editor = h("div", { className: "item-editor", role: "group", ariaLabel: "Item text" });
-      const changed = () => this.schedulePreview(card, status, item.id, editing.lines.join("\n"));
-      const drawLines = (focus?: number, caret?: number) => {
-        editor.replaceChildren(
-          ...editing.lines.map((text, i) => {
-            const input = h("input", { type: "text", value: text, className: "item-line", ariaLabel: `Line ${i + 1}`, spellcheck: false });
-            input.oninput = () => ((editing.lines[i] = input.value), changed());
-            input.onkeydown = (e) => {
-              if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-                const r = nudgeNumber(input.value, input.selectionStart ?? 0, (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 10 : 1));
-                if (!r) return;
-                e.preventDefault();
-                input.value = editing.lines[i] = r.line;
-                input.setSelectionRange(r.caret, r.caret);
-                changed();
-              } else if (e.key === "Enter") {
-                e.preventDefault();
-                editing.lines.splice(i + 1, 0, "");
-                drawLines(i + 1, 0);
-              } else if (e.key === "Backspace" && input.value === "" && editing.lines.length > 1) {
-                e.preventDefault();
-                editing.lines.splice(i, 1);
-                drawLines(Math.max(0, i - 1));
-                changed();
-              }
-            };
-            return input;
-          }),
-          h("button", { type: "button", className: "add-line", textContent: "+ Add line", onclick: () => (editing.lines.push(""), drawLines(editing.lines.length - 1, 0)) }),
-        );
-        if (focus !== undefined) {
-          const input = editor.querySelectorAll("input")[focus] as HTMLInputElement | undefined;
-          input?.focus();
-          if (input && caret !== undefined) input.setSelectionRange(caret, caret);
-        }
+      // the card's stat lines are the editor: they write back to the item text
+      const adder = this.statAdder(item.id, (mod) => {
+        // PoB writes flags such as "Corrupted" after the mods
+        const flag = editing.lines.findIndex((l) => l === "Corrupted" || l === "Mirrored");
+        editing.lines.splice(flag < 0 ? editing.lines.length : flag, 0, mod);
+        changed();
+      });
+      const editInCard = (lines: TipLine[], focused?: Focused) => {
+        const mods = editing.lines.findIndex((l) => l.startsWith("Implicits:")) + 1;
+        if (!mods) return;
+        const used = new Set<number>();
+        lines.forEach((tip, n) => {
+          const shown = stripCodes(tip.text ?? "");
+          const i = editing.lines.findIndex((l, j) => j >= mods && !used.has(j) && !!l && modKey(l) === modKey(shown));
+          if (i < 0 || tip.title || tip.sep) return;
+          used.add(i);
+          let tags = editing.lines[i].match(/^(\{[^}]*\})*/)![0];
+          let value = editing.lines[i].slice(tags.length);
+          // a rolled range: edit the number PoB shows, which then replaces the range
+          if (/\(-?[\d.]+--?[\d.]+\)/.test(value)) (value = shown), (tags = tags.replace(/\{range:[^}]*\}/, ""));
+          const input = h("textarea", { className: "tip-edit-line", rows: 1, value, spellcheck: false, ariaLabel: "Edit stat" });
+          input.dataset.line = String(i);
+          input.style.color = (card.children[n].querySelector("span") as HTMLElement | null)?.style.color ?? "";
+          // only the numbers may change: anything else is kept in the box, marked, and dropped on leaving it
+          let valid = value;
+          const mark = () => {
+            const bad = modKey(input.value) !== modKey(valid);
+            input.setAttribute("aria-invalid", String(bad));
+            status.textContent = bad ? "Only the numbers can be changed. To change a stat, remove it and add a new one." : "";
+            status.classList.toggle("error", bad);
+            return bad;
+          };
+          input.onblur = () => {
+            if (input.isConnected && input.getAttribute("aria-invalid") === "true") (input.value = valid), mark();
+          };
+          const write = () => {
+            if (mark()) return;
+            editing.lines[i] = tags + (valid = input.value);
+            changed();
+          };
+          input.oninput = write;
+          input.onkeydown = (e) => {
+            if (e.key === "Enter") return e.preventDefault();
+            if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+            const r = nudgeNumber(input.value, input.selectionStart ?? 0, (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 10 : 1));
+            if (!r) return;
+            e.preventDefault();
+            input.value = r.line;
+            input.setSelectionRange(r.caret, r.caret);
+            write();
+          };
+          // an empty line is ignored by PoB, so removing a stat keeps the other line numbers stable
+          const remove = h("button", { type: "button", className: "tip-remove", textContent: "✕", title: "Remove this stat", ariaLabel: `Remove ${value}`, onclick: () => ((editing.lines[i] = ""), ((card.children[n] as HTMLElement).hidden = true), (status.textContent = ""), changed()) });
+          card.children[n].classList.add("tip-stat");
+          card.children[n].replaceChildren(input, remove);
+          if (focused?.line !== input.dataset.line) return;
+          if (focused.draft !== undefined) (input.value = focused.draft), mark();
+          input.focus();
+          input.setSelectionRange(focused.caret, focused.caret);
+        });
+        card.append(adder);
       };
-      drawLines();
+      const changed = (): void => {
+        this.syncDirty();
+        this.schedulePreview(card, status, item.id, editing.lines.join("\n"), editInCard);
+      };
       const text = () => editing.lines.join("\n");
       const cancel = () => ((this.editing = undefined), this.draw());
       const saveInPlace = () => this.save("saveItem", { id: item.id, text: text() }, false);
@@ -420,20 +531,14 @@ export class ItemsView {
           h(
             "div",
             { className: "tgroup" },
-            tbtn("Save as new version", "copy", () => this.save("addItemVersion", { text: text() }, true), "", "Keep this item and add the edit as a separate version"),
-            // an unequipped version: save the edit and put it on in one step
-            this.slot && !item.equipped.includes(this.slot) ? tbtn("Save and equip", "equip", () => this.saveAndEquip(item.id, text()), "", "Save this version and equip it here") : null,
+            tbtn("Save as new", "copy", () => this.save("addItemVersion", { text: text() }, true), "", "Keep this item and add the edit as a separate version"),
           ),
           tbtn("Save", "check", saveInPlace, "primary", "Save changes to this item (Ctrl+S)"),
+          h("p", { className: "dirty-warning", role: "alert", hidden: true }, "Unsaved changes. Save or cancel them before equipping."),
         ),
         status,
-        // editor beside the live preview (wraps under it on narrow windows)
-        h(
-          "div",
-          { className: "item-work" },
-          h("div", { className: "item-edit-col" }, h("p", { className: "muted small" }, "Edit any line. ↑/↓ change the number under the cursor (Shift: ±10). The preview shows the impact before you save."), editor),
-          card,
-        ),
+        h("p", { className: "edit-hint small" }, "✎ Click a boxed stat to edit its number. ↑/↓ change it by 1 (Shift: 10)."),
+        card,
       );
       changed();
       return col;
@@ -452,7 +557,6 @@ export class ItemsView {
       h(
         "div",
         { className: "item-toolbar" },
-        this.slot && !here ? tbtn("Equip here", "equip", () => this.run("equipItem", { slot: this.slot, id: item.id }), "primary", "Put this version on in this slot") : null,
         tbtn("Edit", "edit", () => this.startEdit(item.id), "primary", "Edit the item's lines and see the stat impact before saving"),
         h(
           "div",
@@ -470,6 +574,28 @@ export class ItemsView {
     return col;
   }
 
+  /** The card's "add stat" row: pick from the affixes that can roll on this base. */
+  private statAdder(id: number, add: (mod: string) => void) {
+    const select = h("select", { ariaLabel: "New stat" }, h("option", { value: "" }, "Choose a stat…"));
+    this.call("affixOptions", { id }, true)
+      .then((r) => {
+        // an empty Lua table arrives as {}, not []
+        const options = Array.isArray(r) ? (r as { text: string; label: string; type: string }[]) : [];
+        for (const [type, label] of [["Prefix", "Prefixes"], ["Suffix", "Suffixes"]]) {
+          const group = options.filter((o) => o.type === type);
+          if (group.length) select.append(h("optgroup", { label }, ...group.map((o) => h("option", { value: o.text }, o.label))));
+        }
+      })
+      .catch(() => {});
+    const submit = (e: Event) => {
+      e.preventDefault();
+      if (!select.value) return select.focus();
+      add(select.value);
+      select.value = "";
+    };
+    return h("form", { className: "tip-add", onsubmit: submit }, select, h("button", { type: "submit", textContent: "+ Add stat" }));
+  }
+
   /** Save the edit (in place, or as a new version); leave edit mode only if PoB accepted it. */
   private async save(cmd: string, args: Record<string, unknown>, selectAdded: boolean) {
     const r = await this.run(cmd, args, selectAdded);
@@ -479,18 +605,24 @@ export class ItemsView {
     }
   }
 
-  private async saveAndEquip(id: number, text: string) {
-    const slot = this.slot;
-    if (!(await this.run("saveItem", { id, text }))) return; // PoB rejected the edit: stay in edit mode
-    if (!(await this.run("equipItem", { slot, id }))) return;
-    this.editing = undefined;
-    this.draw();
+  /** Unsaved edits block equipping (it would leave them behind): disable the buttons and say why. */
+  private syncDirty() {
+    const dirty = !!this.editing && this.editing.lines.join(String.fromCharCode(10)) !== this.editing.saved;
+    for (const button of this.root.querySelectorAll<HTMLButtonElement>(".version-equip")) {
+      button.disabled = dirty;
+      const what = `Equip: put this item in ${this.slotInfo()?.label ?? "this slot"}, replacing the equipped one`;
+      button.title = dirty ? `${what}. Save or cancel your changes first.` : what;
+    }
+    const warning = this.root.querySelector<HTMLElement>(".dirty-warning");
+    if (warning) warning.hidden = !dirty;
   }
 
   private async startEdit(id: number) {
     try {
       const text = (await this.call("itemText", { id }, true)) as string;
-      this.editing = { id, lines: text.replace(/\n+$/, "").split("\n") };
+      if (this.itemId !== id) return; // another item was clicked meanwhile
+      const saved = text.replace(/\n+$/, "");
+      this.editing = { id, lines: saved.split("\n"), saved };
       this.draw();
     } catch {
       /* status bar shows the error */
@@ -508,13 +640,16 @@ export class ItemsView {
     }
   }
 
-  private schedulePreview(card: HTMLElement, status: HTMLElement, id: number, text: string) {
+  private schedulePreview(card: HTMLElement, status: HTMLElement, id: number, text: string, decorate?: Decorate) {
     clearTimeout(this.previewTimer);
-    this.previewTimer = window.setTimeout(() => this.loadPreview(card, status, { id, text, slot: this.slot }), 350);
+    this.previewTimer = window.setTimeout(() => {
+      this.loadPreview(card, status, { id, text, slot: this.slot }, decorate);
+      if (this.slot) this.impact({ text, slot: this.slot });
+    }, 350);
   }
 
   /** Load PoB's tooltip into the card; ignores answers that arrive after a newer request. */
-  private loadPreview(card: HTMLElement, status: HTMLElement, args: Record<string, unknown>) {
+  private loadPreview(card: HTMLElement, status: HTMLElement, args: Record<string, unknown>, decorate?: Decorate) {
     const seq = ++this.previewSeq;
     card.classList.add("stale");
     this.call("itemTooltip", args, true)
@@ -522,9 +657,18 @@ export class ItemsView {
         if (seq !== this.previewSeq) return;
         const p = r as Preview;
         card.className = `item-card ${RARITY[p.rarity] ?? ""}`;
+        // re-rendering drops the focused card input: remember it and put the caret back
+        const a = document.activeElement;
+        const focused = a instanceof HTMLTextAreaElement && card.contains(a)
+          ? { line: a.dataset.line!, caret: a.selectionStart, draft: a.getAttribute("aria-invalid") === "true" ? a.value : undefined }
+          : undefined;
         card.replaceChildren(...tooltipNodes(p.lines));
-        status.textContent = "";
-        status.classList.remove("error");
+        this.setSkills(card, p);
+        decorate?.(p.lines, focused);
+        if (focused?.draft === undefined) {
+          status.textContent = "";
+          status.classList.remove("error");
+        }
       })
       .catch((e) => {
         if (seq !== this.previewSeq) return;

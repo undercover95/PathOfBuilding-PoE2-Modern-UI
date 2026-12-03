@@ -380,7 +380,7 @@ window.addEventListener("DOMContentLoaded", () => {
   });
   $("fit-tree").onclick = () => treeView.fit();
   skillsView = new SkillsView($("skills-view"), call);
-  itemsView = new ItemsView($("items-view"), call);
+  itemsView = new ItemsView($("items-view"), call, (args) => skillsView.preview(args));
 
   for (const tab of document.querySelectorAll<HTMLButtonElement>("[role=tab]")) {
     tab.onclick = () => {
@@ -389,7 +389,7 @@ window.addEventListener("DOMContentLoaded", () => {
         t.setAttribute("aria-selected", String(on));
         $(`tab-${t.dataset.tab}`).hidden = !on;
       }
-      if (tab.dataset.tab === "skills") skillsView.scheduleDps();
+      if (tab.dataset.tab === "gear") skillsView.scheduleDps();
     };
   }
 

@@ -31,6 +31,8 @@ export type SkillGroup = {
   source?: string; // set when an item grants the skill
   set1: boolean;
   set2: boolean;
+  set1Lock?: string; // why PoB won't let the set be changed
+  set2Lock?: string;
   gems: Gem[];
 };
 
@@ -88,17 +90,17 @@ class Caption {
   private panel?: HTMLElement;
   private beside?: HTMLElement; // show next to this panel (e.g. the gem list) instead of under the target
   private pinned = false; // shown beside the open gem editor; hover elsewhere doesn't replace it
-  attach(target: HTMLElement, quick: string, opts: { load?: () => Promise<Tip>; icon?: string; hint?: string; edit?: () => void; beside?: HTMLElement } = {}) {
+  attach(target: HTMLElement, quick: string, opts: { load?: () => Promise<Tip>; icon?: string; hint?: string; beside?: HTMLElement } = {}) {
     target.addEventListener("mouseenter", () => {
       if (this.pinned) return;
       this.keep.stay();
       this.target = target;
       this.last = { target, opts };
       this.beside = opts.beside;
-      this.show(target, [h("strong", {}, quick)], opts.icon, opts.hint, false, opts.edit);
+      this.show(target, [h("strong", {}, quick)], opts.icon, opts.hint);
       opts.load?.()
         .then((tip) => {
-          if (this.target === target) this.show(target, this.lines(tip), opts.icon, opts.hint, tip.lineage, this.pinned ? undefined : opts.edit);
+          if (this.target === target) this.show(target, this.lines(tip), opts.icon, opts.hint, tip.lineage);
         })
         .catch(() => { });
     });
@@ -109,10 +111,9 @@ class Caption {
   private lines(tip: Tip) {
     return tooltipNodes(tip.lines);
   }
-  private show(target: HTMLElement, body: Node[], icon?: string, hint?: string, lineage?: boolean, edit?: () => void) {
+  private show(target: HTMLElement, body: Node[], icon?: string, hint?: string, lineage?: boolean) {
     this.el.className = `tooltip skill-caption${lineage ? " lineage" : ""}`;
     this.el.replaceChildren(
-      ...(edit ? [h("button", { type: "button", className: "chip tip-edit", textContent: "Edit", title: "Change level, quality or remove this gem", onclick: edit })] : []),
       ...(icon ? [h("img", { src: icon, alt: "", className: "tip-icon" })] : []),
       ...body,
       ...(hint ? [h("div", { className: "muted small tip-hint" }, hint)] : []),
@@ -165,7 +166,6 @@ class Caption {
     if (this.el.hidden) return;
     this.pinned = true;
     this.panel = panel;
-    this.el.querySelector(".tip-edit")?.remove();
     this.placeBeside(panel, panel.getBoundingClientRect().top);
   }
 }
@@ -247,7 +247,28 @@ export class SkillsView {
     return p;
   }
 
+  private previewStats?: StatRow[]; // main skill stats with the item being looked at on the right
+  private previewSeq = 0;
+
+  /** Show what an unsaved equipment change would do to the main skill; no args clears it. */
+  preview(args?: Record<string, unknown>) {
+    const seq = ++this.previewSeq;
+    const show = (stats?: StatRow[]) => {
+      if (seq !== this.previewSeq || (!stats && !this.previewStats)) return;
+      this.previewStats = stats;
+      this.draw();
+      // bring the changes into view, unless the columns are stacked (that would scroll away from the item)
+      if (!matchMedia("(max-width: 1000px)").matches) this.root.querySelector(".main-stats .changed")?.scrollIntoView({ block: "nearest" });
+    };
+    if (!args) return show();
+    this.call("previewStats", args, true)
+      .then((r) => show((r as { mainSkillStats: StatRow[] }).mainSkillStats))
+      .catch(() => show()); // e.g. half-typed item text; the item panel shows the error
+  }
+
   render(groups: SkillGroup[], main: MainSkill, mainStats: StatRow[], minionStats: StatRow[] = []) {
+    this.previewSeq++;
+    this.previewStats = undefined; // the build changed; the items panel asks again if still needed
     this.groups = groups;
     this.main = main;
     this.mainStats = mainStats;
@@ -280,7 +301,7 @@ export class SkillsView {
   private draw() {
     this.caption.hide();
     const rows = this.groups.map((g) => this.row(g));
-    const add = h("button", { type: "button", className: "add-skill", textContent: "+ Add skill" });
+    const add = h("button", { type: "button", className: "add-skill", textContent: "Add skill" });
     add.onclick = () => this.openSearch(add, false, (gem) => this.call("addSkillGroup", { gemId: gem.id }));
     this.root.replaceChildren(
       ...(rows.length ? rows : [h("p", { className: "muted" }, "No skills yet. Add one, or import a character.")]),
@@ -308,28 +329,28 @@ export class SkillsView {
     const empty = h("button", { type: "button", className: "socket empty", ariaLabel: "Add support gem", textContent: "+" });
     this.caption.attach(empty, "Add support gem");
     empty.onclick = () => this.openSearch(empty, true, (gem) => this.call("addGem", { group: g.index, gemId: gem.id }));
-    sockets.append(empty);
+    if (supports.length < 5) sockets.append(empty); // a skill takes at most 5 supports
 
     const chip = (label: string, on: boolean, title: string, onclick: () => void, extra = "") =>
       h("button", { type: "button", className: `chip${on ? " on" : ""}${extra}`, textContent: label, title, ariaPressed: String(on), onclick });
-    const onOff = chip(g.enabled ? "Enabled" : "Disabled", g.enabled, "Enable or disable this skill", () => this.call("setSkillGroup", { group: g.index, enabled: !g.enabled }));
-    // the "from item" note replaces the remove button, so it lives with it
-    const remove = g.source
-      ? h("span", { className: "muted small source" }, "From item")
-      : chip("✕", false, "Remove skill", () => {
-        if (confirm(`Remove ${title}?`)) this.call("removeSkillGroup", { group: g.index });
-      }, " danger");
-    // on/off + remove belong to the skill itself; the set chips say where it's equipped
+    const setChip = (label: string, on: boolean, title: string, lock: string | undefined, change: object) => {
+      const button = chip(label, on, lock ?? title, () => this.call("setSkillGroup", { group: g.index, ...change }));
+      button.disabled = !!lock;
+      return button;
+    };
+    const edit = chip("Edit", false, "Level, quality, on/off or remove this skill", () => this.openSkill(edit, g, active, title));
+    edit.removeAttribute("aria-pressed"); // opens a menu, not a toggle
+    // two clusters: where the skill is equipped (sets), and the skill itself (edit)
     const actions = h(
       "div",
       { className: "row-actions" },
-      h("div", { className: "action-group" }, onOff, remove),
       h(
         "div",
         { className: "action-group" },
-        chip("Set I", g.set1, "Use with weapon set I", () => this.call("setSkillGroup", { group: g.index, set1: !g.set1 })),
-        chip("Set II", g.set2, "Use with weapon set II", () => this.call("setSkillGroup", { group: g.index, set2: !g.set2 })),
+        setChip("Set I", g.set1, "Use with weapon set I", g.set1Lock, { set1: !g.set1 }),
+        setChip("Set II", g.set2, "Use with weapon set II", g.set2Lock, { set2: !g.set2 }),
       ),
+      h("div", { className: "action-group" }, edit),
     );
 
     // Clicking anywhere on the card (not one of its buttons) makes this the main skill.
@@ -346,9 +367,8 @@ export class SkillsView {
           h("span", { className: "skill-name" }, active ? `Lvl ${active.level} | ${title}` : title),
           dps ? h("span", { className: "skill-dps" }, `DPS ${fmt(dps)}`) : null,
         ),
-        sockets,
-        actions,
-        g.main && this.main ? mainDetail(g, this.main, this.mainStats, this.minionStats, this.call) : null,
+        h("div", { className: "skill-controls" }, sockets, actions),
+        g.main && this.main ? mainDetail(g, this.main, this.mainStats, this.minionStats, this.call, this.previewStats) : null,
       ),
     );
     row.onclick = (e) => {
@@ -358,6 +378,30 @@ export class SkillsView {
     return row;
   }
 
+  /** The card's Edit: the skill gem's level and quality, with on/off and remove for the whole skill. */
+  private openSkill(anchor: HTMLElement, g: SkillGroup, active: Gem | undefined, title: string) {
+    const done = () => this.popover.close();
+    const onOff = h(
+      "button",
+      { type: "button", role: "switch", className: "switch", ariaChecked: String(g.enabled), title: "Enable or disable this skill", onclick: () => this.call("setSkillGroup", { group: g.index, enabled: !g.enabled }).then(done) },
+      h("span", { className: "track" }),
+      g.enabled ? "On" : "Off",
+    );
+    // an item-granted skill can't be removed, so the note takes the button's place
+    const remove = g.source
+      ? h("span", { className: "muted small" }, "From item")
+      : h("button", {
+        type: "button",
+        className: "chip danger",
+        textContent: "Remove",
+        onclick: () => {
+          if (confirm(`Remove ${title}?`)) this.call("removeSkillGroup", { group: g.index }).then(done);
+        },
+      });
+    if (active) return this.openGem(anchor, g, active, [onOff, remove]);
+    this.popover.open(anchor, h("div", { className: "pop-title" }, title), h("div", { className: "pop-actions" }, onOff, remove));
+  }
+
   private captionFor(el: HTMLElement, gem: Gem | undefined, g: SkillGroup) {
     if (!gem) return this.caption.attach(el, stripCodes(g.label));
     const notes = [!gem.enabled && "Disabled", gem.error && stripCodes(gem.error),].filter(Boolean).join(" · ");
@@ -365,11 +409,11 @@ export class SkillsView {
       icon: iconUrl(gem.gemId),
       hint: notes,
       load: () => this.tip(this.tips, `${g.index}:${gem.index}`, { group: g.index, gem: gem.index }),
-      edit: () => this.openGem(el, g, gem),
     });
   }
 
-  private openGem(anchor: HTMLElement, g: SkillGroup, gem: Gem) {
+  /** `actions` replaces the gem's own enable/remove buttons (the card's Edit acts on the whole skill). */
+  private openGem(anchor: HTMLElement, g: SkillGroup, gem: Gem, actions?: Node[]) {
     const info = this.catalog?.find((c) => c.id === gem.gemId);
     const set = (args: Record<string, unknown>) =>
       this.call("setGem", { group: g.index, gem: gem.index, ...args }).then((r) => (this.caption.refresh(), r));
@@ -390,11 +434,13 @@ export class SkillsView {
       anchor,
       h("div", { className: "pop-title" }, h("span", { className: `dot ${gem.attr ?? ""}` }), gem.name),
       info?.tags ? h("div", { className: "muted small" }, info.tags) : h("span"),
-      h("div", { className: "pop-field" }, "Level", stepper(gem.level, 1, 40, (v) => set({ level: v }), "level")),
+      gem.support ? h("span") : h("div", { className: "pop-field" }, "Level", stepper(gem.level, 1, 40, (v) => set({ level: v }), "level")), // support gems have no levels
       h("div", { className: "pop-field" }, "Quality", stepper(gem.quality, 0, 23, (v) => set({ quality: v }), "quality")),
-      h("div", { className: "pop-actions" }, toggle, remove),
+      h("div", { className: "pop-actions" }, ...(actions ?? [toggle, remove])),
     );
-    this.caption.pinBeside(this.popover.el); // the gem's card stays readable next to its editor
+    // the gem's card stays readable next to its editor; from the card's Edit no gem is hovered
+    if (actions) this.caption.hide(true);
+    else this.caption.pinBeside(this.popover.el);
   }
 
   /** Searchable gem picker: matches name words, tags, or initials ("ctf" -> Cold to Fire). */
@@ -512,7 +558,7 @@ const MINION_HELP: Record<string, string> = {
  * Expanded part of the main skill's row: which of the group's active skills to calculate, the options
  * PoB shows for it (mode, part, stages, mines, minion), and its key numbers.
  */
-function mainDetail(g: SkillGroup, main: MainSkill, stats: StatRow[], minionStats: StatRow[], call: Call) {
+function mainDetail(g: SkillGroup, main: MainSkill, stats: StatRow[], minionStats: StatRow[], call: Call, preview?: StatRow[]) {
   const field = (label: string, control: Node) => h("div", { className: "main-field" }, h("span", { className: "muted small" }, label), control);
   const choice = (label: string, set: (i: number) => void, d?: Dropdown) => {
     if (!d || d.options.length < 2) return null;
@@ -548,9 +594,20 @@ function mainDetail(g: SkillGroup, main: MainSkill, stats: StatRow[], minionStat
   const grid = h("dl", { className: "main-stats" });
   const addStat = (st: StatRow, minion = false) => {
     const help = (minion && MINION_HELP[st.key]) || STAT_HELP[st.key];
-    grid.append(h("div", help ? { title: help } : {}, h("dt", {}, colored(st.label.replace(/:$/, ""))), h("dd", {}, colored(st.value))));
+    const next = minion || !preview ? undefined : (preview.find((p) => p.key === st.key)?.value ?? "—");
+    const changed = next !== undefined && stripCodes(next) !== stripCodes(st.value);
+    grid.append(
+      h(
+        "div",
+        { title: help ?? "", className: changed ? "changed" : "" },
+        h("dt", {}, colored(st.label.replace(/:$/, ""))),
+        changed ? h("dd", {}, h("span", { className: "was" }, stripCodes(st.value), " → "), h("span", { className: "now" }, stripCodes(next))) : h("dd", {}, colored(st.value)),
+      ),
+    );
   };
   for (const st of stats) addStat(st);
+  // stats the item would add
+  for (const p of preview ?? []) if (!stats.some((st) => st.key === p.key)) addStat({ ...p, value: "—" });
   if (minionStats.length) {
     grid.append(h("div", { className: "stat-section" }, "Minion"));
     for (const st of minionStats) addStat(st, true);

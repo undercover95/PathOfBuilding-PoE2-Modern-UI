@@ -230,6 +230,18 @@ local function summary()
 		end
 	end
 
+	-- Why PoB greys out a weapon set checkbox (the same tests as its set1Enabled/set2Enabled controls); nil if it doesn't
+	local function setLock(group, set)
+		local tab = build.skillsTab
+		if group.forcedBoth then
+			return "This skill reserves Spirit, so it is always on in both weapon sets"
+		elseif tab:IsSocketGroupWeaponSetLocked(group) then
+			return "This skill follows the weapon set of the item that grants it"
+		elseif not tab:IsSocketGroupWeaponSetValid(group, set) then
+			return "This skill can't be used with the weapons in this set"
+		end
+	end
+
 	local skills = { }
 	for i, group in ipairs(build.skillsTab.socketGroupList) do
 		local gems = { }
@@ -262,6 +274,8 @@ local function summary()
 			source = group.source, -- set for skills granted by items; those can't be deleted
 			set1 = group.set1 ~= false,
 			set2 = group.set2 ~= false,
+			set1Lock = setLock(group, 1),
+			set2Lock = setLock(group, 2),
 			gems = gems,
 		})
 	end
@@ -454,6 +468,114 @@ function handlers.itemText(args)
 	return itemById(args.id):BuildRaw()
 end
 
+-- a mod line without colours, {tags} and numbers, so a rolled line matches its affix's "(10-19)" text
+local function modKey(line)
+	return (StripEscapes(line):gsub("%b{}", ""):gsub("%(%-?[%d%.]+%-%-?[%d%.]+%)", "#"):gsub("[%+%-]?%d+%.?%d*", "#"):gsub("[%+%-]#", "#"):lower())
+end
+
+-- Rewrites each number or "(lo-hi)" roll in an affix line, left to right, with f(n, lo, hi, original)
+local function mapRolls(text, f)
+	local out, at, n = { }, 1, 0
+	while true do
+		local s, e, lo, hi = text:find("%((%-?[%d%.]+)%-(%-?[%d%.]+)%)", at)
+		local ns, ne, num = text:find("(%d+%.?%d*)", at)
+		if ns and (not s or ns < s) then s, e, lo, hi = ns, ne, num, num end
+		if not s then break end
+		n = n + 1
+		table.insert(out, text:sub(at, s - 1))
+		table.insert(out, f(n, tonumber(lo), tonumber(hi), text:sub(s, e)))
+		at = e + 1
+	end
+	table.insert(out, text:sub(at))
+	return table.concat(out)
+end
+
+-- The stats the "add stat" list offers: affixes that can roll on this base and that PoB understands, one per
+-- stat. `label` spans every tier's rolls, `text` (what gets added) has the lowest. Single-line affixes
+-- win over hybrid ones, whose smaller rolls would otherwise widen the range.
+function handlers.affixOptions(args)
+	local item = itemById(args.id)
+	local best = { }
+	for _, mod in pairs(item.affixes or { }) do
+		if (mod.type == "Prefix" or mod.type == "Suffix") and item:GetModSpawnWeight(mod) > 0 then
+			local single = #mod == 1
+			for _, line in ipairs(mod) do
+				local key = modKey(line)
+				local option = best[key]
+				if not option or (single and not option.single) then
+					option = { line = line, type = mod.type, single = single, key = key, rolls = { } }
+					best[key] = option
+				end
+				if single == option.single then
+					mapRolls(line, function(n, lo, hi)
+						local roll = option.rolls[n] or { lo, lo }
+						option.rolls[n] = { math.min(roll[1], lo, hi), math.max(roll[2], lo, hi) }
+						return ""
+					end)
+				end
+			end
+		end
+	end
+	local options = { }
+	for key, option in pairs(best) do
+		local function fill(show)
+			return mapRolls(option.line, function(n, _, _, original)
+				local roll = option.rolls[n]
+				if roll[1] == roll[2] then return original end
+				return show(roll)
+			end)
+		end
+		local text = fill(function(roll) return tostring(roll[1]) end)
+		local modList, extra = modLib.parseMod(text)
+		if modList and not extra then
+			table.insert(options, { text = text, label = fill(function(roll) return "(" .. roll[1] .. "-" .. roll[2] .. ")" end), type = option.type, key = key })
+		end
+	end
+	table.sort(options, function(a, b) return (a.key:gsub("[^%a ]", "")) < (b.key:gsub("[^%a ]", "")) end)
+	return options
+end
+
+-- Lists a magic or rare item's explicit mods under "Prefixes" and "Suffixes". Game text doesn't say which
+-- is which, so each line is looked up in PoB's affix table, preferring affixes that can roll on this base.
+local function groupAffixes(item, lines)
+	if item.rarity ~= "RARE" and item.rarity ~= "MAGIC" then return lines end
+	local types, rollable = { }, { }
+	for _, mod in pairs(item.affixes or { }) do
+		if mod.type == "Prefix" or mod.type == "Suffix" then
+			local canRoll = item:GetModSpawnWeight(mod) > 0
+			for _, text in ipairs(mod) do
+				local key = modKey(text)
+				if canRoll or not rollable[key] then
+					types[key] = mod.type
+					rollable[key] = canRoll or nil
+				end
+			end
+		end
+	end
+	local explicit = { }
+	for _, modLine in ipairs(item.explicitModLines) do explicit[modKey(modLine.line)] = true end
+	local groups, order = { Prefix = { }, Suffix = { }, Other = { } }, { }
+	local rest, at = { }, nil
+	for _, line in ipairs(lines) do
+		local key = line.text and modKey(line.text)
+		if key and explicit[key] then
+			at = at or #rest + 1
+			table.insert(groups[types[key] or "Other"], line)
+		else
+			table.insert(rest, line)
+		end
+	end
+	if not at or (#groups.Prefix == 0 and #groups.Suffix == 0) then return lines end
+	for _, group in ipairs({ { "Prefix", "Prefixes" }, { "Suffix", "Suffixes" }, { "Other", "Other" } }) do
+		if #groups[group[1]] > 0 then
+			table.insert(order, { text = "^8" .. group[2] })
+			for _, line in ipairs(groups[group[1]]) do table.insert(order, line) end
+		end
+	end
+	for i = #order, 1, -1 do table.insert(rest, at, order[i]) end
+	return rest
+end
+
 -- PoB's item tooltip, including its stat comparison. With `text` it previews unsaved edits: PoB's
 -- calculator puts that item into `slot` (repSlotName/repItem) and compares it with the current build.
 function handlers.itemTooltip(args)
@@ -466,7 +588,7 @@ function handlers.itemTooltip(args)
 	local lines = { }
 	for _, line in ipairs(tooltipLines(tooltip)) do
 		-- drop PoB's keyboard hint ("Press Ctrl+D ... to disable stat differences"); it doesn't apply here
-		if not (line.text and (line.text:find("Ctrl%+D") or line.text:find("^Tip: Hold Shift"))) then table.insert(lines, line) end
+		if not (line.text and (line.text:find("Ctrl%+D"))) then table.insert(lines, line) end
 	end
 	local other = args.compareTo and build.itemsTab.items[tonumber(args.compareTo)]
 	if other and other ~= item and args.slot then
@@ -489,7 +611,35 @@ function handlers.itemTooltip(args)
 		table.insert(section, { sep = true })
 		for i = #section, 1, -1 do table.insert(lines, at, section[i]) end
 	end
-	return { lines = lines, rarity = item.rarity }
+	-- PoB puts granted skills' tooltips in child tooltips, which the UI shows while Shift is held
+	-- (only filled while Shift is down, so build a second tooltip pretending it is)
+	local skills
+	if item.grantedSkills and #item.grantedSkills > 0 then
+		local keyDown, shifted = IsKeyDown, new("Tooltip"):Tooltip()
+		IsKeyDown = function(key) return key == "SHIFT" or keyDown(key) end
+		local ok, err = pcall(build.itemsTab.AddItemTooltip, build.itemsTab, shifted, item, args.slot and build.itemsTab.slots[args.slot] or nil)
+		IsKeyDown = keyDown
+		assert(ok, err)
+		for _, child in ipairs(shifted.childTooltips or { }) do
+			if #child.lines > 0 then
+				skills = skills or { }
+				table.insert(skills, tooltipLines(child))
+			end
+		end
+	end
+	return { lines = groupAffixes(item, lines), rarity = item.rarity, skills = skills }
+end
+
+-- The main skill's stats as they would be with this item (saved id or edited text) in `slot`: PoB's
+-- calculator environment with the item swapped in. The build itself isn't changed.
+function handlers.previewStats(args)
+	local item = args.text and parseItem(args.text) or itemById(args.id)
+	local calcs = build.calcsTab.calcs
+	local env = calcs.initEnv(build, "CALCULATOR", { repSlotName = args.slot, repItem = item })
+	calcs.perform(env)
+	local stats = pickStats(MAIN_SKILL_STATS, env.player)
+	for _, row in ipairs(pickSkillInfo(env.player)) do table.insert(stats, row) end
+	return { mainSkillStats = stats }
 end
 
 -- Replace an item with edited text, keeping its id so the slots it's equipped in keep it.
