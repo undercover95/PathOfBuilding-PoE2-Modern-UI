@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { TreeView, type TreeData, type TreeState } from "./tree";
 import { colored, stripCodes } from "./pobtext";
+import { h, keepOpenOnHover, wheelScrolls } from "./dom";
 import { SkillsView, type SkillGroup, type MainSkill, type StatRow } from "./skills";
 import { ItemsView, type Equipment } from "./items";
 
@@ -15,6 +16,7 @@ type Summary = {
   mainSkillStats: StatRow[];
   minionStats?: StatRow[];
   treeStats: StatRow[];
+  resistSources?: Record<string, { source: string; value: number }[]>;
   warnings: string[];
   equipment: Equipment;
   skills: SkillGroup[];
@@ -103,6 +105,43 @@ const CHARACTER_HELP: Record<string, string> = {
  * Slim character sidebar: resources, resistances, a few defences and attributes.
  * Values are PoB-formatted (and coloured, e.g. uncapped resistances); a stat PoB hides (zero) is skipped.
  */
+// One popover for the resistance tiles: where the value comes from, item names in their rarity colour.
+const resPop = h("div", { className: "tooltip res-pop", hidden: true, role: "tooltip" });
+const resKeep = keepOpenOnHover(resPop, () => (resPop.hidden = true));
+document.body.append(resPop);
+
+function attachResPopover(tile: HTMLElement, key: string, label: string) {
+  const show = () => {
+    resKeep.stay();
+    // flat bonuses; their sum includes any amount over the cap
+    const sources = current?.resistSources?.[key] ?? [];
+    const total = sources.reduce((sum, x) => sum + x.value, 0);
+    const signed = (v: number) => `${v > 0 ? "+" : ""}${v}%`;
+    const rarity = (name: string) => current?.equipment.items.find((i) => i.name === name)?.rarity.toLowerCase() ?? "";
+    resPop.replaceChildren(
+      h("strong", {}, `${label} resistance`),
+      h("p", { className: "muted small" }, CHARACTER_HELP[key]),
+      h(
+        "table",
+        {},
+        ...sources.map((x) => h("tr", {}, h("td", { className: x.value < 0 ? "minus" : "" }, signed(x.value)), h("td", { className: rarity(x.source) }, x.source))),
+        h("tr", { className: "total" }, h("td", {}, `${total}%`), h("td", {}, "Total")),
+      ),
+    );
+    resPop.hidden = false;
+    // right of the tile, kept inside the window
+    const r = tile.getBoundingClientRect();
+    resPop.style.left = `${Math.max(8, Math.min(r.right + 8, window.innerWidth - resPop.offsetWidth - 8))}px`;
+    resPop.style.top = `${Math.max(8, Math.min(r.top, window.innerHeight - resPop.offsetHeight - 8))}px`;
+  };
+  tile.tabIndex = 0; // reachable by keyboard too
+  tile.addEventListener("mouseenter", show);
+  tile.addEventListener("focus", show);
+  tile.addEventListener("mouseleave", resKeep.leave);
+  tile.addEventListener("blur", resKeep.leave);
+  wheelScrolls(tile, resPop);
+}
+
 /** A label/value pair for a <dl>, both showing the stat's explanation on hover. */
 function helpRow(key: string, label: string, ...value: (Node | string)[]) {
   const dt = el("dt", "", label), dd = el("dd", "", ...value);
@@ -111,6 +150,7 @@ function helpRow(key: string, label: string, ...value: (Node | string)[]) {
 }
 
 function renderCharacter(rows: StatRow[]) {
+  resPop.hidden = true; // its tile is about to be replaced
   const stat = (key: string) => rows.find((r) => r.key === key);
   const value = (key: string) => colored(stat(key)?.value ?? "");
   const root = $("character");
@@ -136,7 +176,7 @@ function renderCharacter(rows: StatRow[]) {
   for (const [key, cls, label] of [["FireResist", "fire", "Fire"], ["ColdResist", "cold", "Cold"], ["LightningResist", "lightning", "Lightning"], ["ChaosResist", "chaos", "Chaos"]]) {
     const over = stat(key)?.over;
     const r = el("div", `res ${cls}`, el("span", "small res-label", resIcon(cls), label), el("strong", "", value(key), over ? el("span", "over", colored(over)) : ""));
-    r.title = CHARACTER_HELP[key];
+    attachResPopover(r, key, label);
     res.append(r);
   }
   root.append(el("h3", "", "Resistances"), res);
@@ -164,11 +204,11 @@ function renderTreeStats(rows: StatRow[]) {
   root.replaceChildren(
     ...(rows.length
       ? [
-          el("h3", "", "From the tree"),
-          ...rows.map((r) =>
-            Object.assign(el("div", "stat", el("span", "muted small", stripCodes(r.label).replace(/:\s*$/, "")), el("strong", "", colored(r.value))), { title: CHARACTER_HELP[r.key] ?? "" }),
-          ),
-        ]
+        el("h3", "", "From the tree"),
+        ...rows.map((r) =>
+          Object.assign(el("div", "stat", el("span", "muted small", stripCodes(r.label).replace(/:\s*$/, "")), el("strong", "", colored(r.value))), { title: CHARACTER_HELP[r.key] ?? "" }),
+        ),
+      ]
       : []),
   );
 }
@@ -193,7 +233,7 @@ async function restoreBuild() {
     if (saved) await call("loadXml", { xml: saved, name: "" });
     else await call("summary");
   } catch {
-    await call("summary").catch(() => {}); // a damaged save shouldn't block the app; start empty
+    await call("summary").catch(() => { }); // a damaged save shouldn't block the app; start empty
   }
   restored = true;
 }
@@ -210,7 +250,7 @@ function render(s: Summary) {
       treeData = t as TreeData;
       treeView.setData(treeData);
       renderClassSelects();
-    }).catch(() => {});
+    }).catch(() => { });
   }
   renderClassSelects();
   treeView.setState(s.tree);
@@ -336,7 +376,7 @@ window.addEventListener("DOMContentLoaded", () => {
   setupImport();
   // attribute nodes get PoB's default attribute (Strength), as when no attribute hotkey is held
   treeView = new TreeView($<HTMLCanvasElement>("tree"), $("tree-tooltip"), (node) => {
-    call("toggleNode", { id: node.id }).catch(() => {});
+    call("toggleNode", { id: node.id }).catch(() => { });
   });
   $("fit-tree").onclick = () => treeView.fit();
   skillsView = new SkillsView($("skills-view"), call);
@@ -359,14 +399,14 @@ window.addEventListener("DOMContentLoaded", () => {
       renderClassSelects();
       return;
     }
-    call("setClass", { classId }).catch(() => {});
+    call("setClass", { classId }).catch(() => { });
   };
   $<HTMLSelectElement>("ascendancy").onchange = (e) =>
-    call("setAscendancy", { ascendClassId: Number((e.target as HTMLSelectElement).value) }).catch(() => {});
+    call("setAscendancy", { ascendClassId: Number((e.target as HTMLSelectElement).value) }).catch(() => { });
 
   restoreBuild();
 
-  $("new-build").onclick = () => call("newBuild").catch(() => {});
+  $("new-build").onclick = () => call("newBuild").catch(() => { });
   $("open-pob").onclick = () =>
     invoke("pob_desktop_run").catch((e) => {
       statusEl.textContent = String(e);
@@ -377,7 +417,7 @@ window.addEventListener("DOMContentLoaded", () => {
     const input = e.target as HTMLInputElement;
     const file = input.files?.[0];
     input.value = "";
-    if (file) call("loadXml", { xml: await file.text(), name: file.name.replace(/\.xml$/i, "") }).catch(() => {});
+    if (file) call("loadXml", { xml: await file.text(), name: file.name.replace(/\.xml$/i, "") }).catch(() => { });
   };
 
   $("export").onclick = async () => {
@@ -389,6 +429,6 @@ window.addEventListener("DOMContentLoaded", () => {
   };
 
   $<HTMLInputElement>("level").onchange = (e) =>
-    call("setLevel", { level: Number((e.target as HTMLInputElement).value) }).catch(() => {});
+    call("setLevel", { level: Number((e.target as HTMLInputElement).value) }).catch(() => { });
 
 });

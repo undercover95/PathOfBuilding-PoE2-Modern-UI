@@ -168,6 +168,44 @@ local function pickMinionStats()
 	return out
 end
 
+-- Where each resistance comes from: the flat modifiers PoB itself adds up (CalcDefence), one row per
+-- source ("Item:3:Name", "Tree:1234", ...), largest first.
+local function resistSources(player)
+	local out = { }
+	for _, elem in ipairs({ "Fire", "Cold", "Lightning", "Chaos" }) do
+		local names = { elem .. "Resist", elem ~= "Chaos" and "ElementalResist" or nil }
+		local rows, byLabel = { }, { }
+		for _, entry in ipairs(player.modDB:Tabulate("BASE", nil, unpack(names))) do
+			local source = entry.mod.source or "Other"
+			local kind, rest = source:match("^([^:]*):?(.*)$")
+			local label = rest ~= "" and rest or kind
+			if kind == "Item" then
+				label = rest:match("^%d+:(.*)$") or rest
+			elseif kind == "Tree" then
+				local node = build.spec.nodes[tonumber(rest)]
+				label = "Passive: " .. (node and node.dn or rest)
+			elseif kind == "Skill" then
+				local skill = build.data.skills[rest]
+				label = "Skill: " .. (skill and skill.name or rest)
+			elseif kind == "Base" then
+				label = entry.value < 0 and "Base penalty" or "Base"
+			end
+			if entry.value ~= 0 then
+				local row = byLabel[label]
+				if not row then
+					row = { source = label, value = 0 }
+					byLabel[label] = row
+					table.insert(rows, row)
+				end
+				row.value = row.value + entry.value
+			end
+		end
+		table.sort(rows, function(a, b) return a.value > b.value end)
+		out[elem .. "Resist"] = rows
+	end
+	return out
+end
+
 local function summary()
 
 	-- Equipment: the gear slots PoB currently shows (not tree jewel sockets), and every item in the
@@ -272,6 +310,7 @@ local function summary()
 		ascendClassName = build.spec.curAscendClassName,
 		level = build.characterLevel,
 		character = pickStats(CHARACTER_STATS, player),
+		resistSources = player and resistSources(player) or nil,
 		mainSkillStats = mainSkillStats,
 		minionStats = pickMinionStats(),
 		treeStats = pickStats(TREE_STATS, player),

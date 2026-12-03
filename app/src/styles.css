@@ -297,3 +297,12 @@ select { font: inherit; color: var(--text); background: var(--panel-2); border: 
 .hover-card, .skill-caption { max-height: calc(100vh - 16px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--accent) transparent; }
 .tooltip { max-height: calc(100vh - 16px); overflow-y: auto; }
 .skill-caption .tip-edit { float: right; margin: 0 0 4px 8px; }
+/* resistance breakdown */
+.res-pop { position: fixed; z-index: 60; pointer-events: auto; min-width: 260px; }
+.res-pop p { margin: 4px 0 8px; }
+.res-pop table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+.res-pop td { padding: 2px 0; }
+.res-pop td:first-child { text-align: right; padding-right: 10px; white-space: nowrap; }
+.res-pop .minus { color: var(--danger); }
+.res-pop .magic { color: var(--magic); }
+.res-pop .total td { border-top: 1px solid var(--border); padding-top: 5px; font-weight: 600; }
