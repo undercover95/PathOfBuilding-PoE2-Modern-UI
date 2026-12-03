@@ -24,6 +24,7 @@ PoB PoE2 source (vendor/PathOfBuilding-PoE2/src, untouched)
 - `app/src/skills.ts` – Skills tab (in-game style rows with support sockets, main skill options and stats).
 - `app/src/tree.ts` – canvas passive tree (drag to pan, wheel to zoom, click to allocate/deallocate; node positions come from PoB's own `PassiveTree` processing).
 - `app` – the Tauri app.
+- `tools/item-art/map.mjs` – writes `app/public/item-art/map.json` (which RePoE picture shows each base and unique).
 - `tools/gem-icons/fetch.mjs` – downloads gem icons into `app/public/gem-icons/` (see Run).
 - `tools/tree-art` – converts PoB's tree sprites into `app/public/tree-art/<version>/`.
 
@@ -49,6 +50,12 @@ Then download the gem icons (about 4 MB). They come from the RePoE data export (
 
 ```bash
 node tools/gem-icons/fetch.mjs
+```
+
+For item pictures in the Items tab, generate the name → art map once (about 360 KB). The images themselves are not downloaded in advance: the app loads each one from RePoE when an equipped item is shown, and keeps it in its cache:
+
+```bash
+node tools/item-art/map.mjs
 ```
 
 The icons are written to `app/public/gem-icons/` and are not committed. Without them, gems show two-letter tiles. Hover text on gems comes from PoB's own gem tooltip, through the `gemTooltip` bridge command.

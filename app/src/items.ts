@@ -4,6 +4,7 @@
 
 import { h } from "./dom";
 import { tooltipNodes, type TipLine } from "./pobtext";
+import { itemArtUrl } from "./itemart";
 
 export type EquipSlot = { name: string; label: string; itemId?: number };
 export type Item = { id: number; name: string; base?: string; rarity: string; fits: string[]; equipped: string[] };
@@ -217,6 +218,14 @@ export class ItemsView {
           ? h("span", { className: "tile-name" }, name, item.base && item.base !== name ? h("span", { className: "tile-base" }, item.base) : null)
           : h("span", { className: "tile-glyph" }, glyph(name)),
     );
+    if (item) {
+      // the item's picture replaces the text once it has loaded (on demand, cached by itemart.ts)
+      itemArtUrl(shortName(item), item.base, item.rarity === "UNIQUE" || item.rarity === "RELIC").then((url) => {
+        if (!url) return;
+        tile.append(h("img", { src: url, alt: "", className: "tile-art", draggable: false }));
+        tile.classList.add("has-art");
+      });
+    }
     this.attachHover(tile, item?.id, s.name);
     return tile;
   }

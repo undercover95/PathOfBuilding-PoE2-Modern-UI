@@ -250,3 +250,6 @@ select { font: inherit; color: var(--text); background: var(--panel-2); border: 
 .hover-card[hidden] { display: none; }
 .tile-name.one-line { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ui-scale { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+/* item art in inventory tiles: fills the tile like in game; text shows until it loads */
+.tile-art { position: absolute; inset: 3px; width: calc(100% - 6px); height: calc(100% - 6px); object-fit: contain; pointer-events: none; }
+.gear-tile.has-art .tile-name, .gear-tile.has-art .tile-glyph { display: none; }
