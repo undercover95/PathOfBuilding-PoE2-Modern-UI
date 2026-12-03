@@ -103,7 +103,8 @@ class Caption {
         .catch(() => {});
     });
     target.addEventListener("mouseleave", () => this.keep.leave());
-    wheelScrolls(target, this.el);
+    // a list row's wheel must scroll its list; that card is beside it and can be scrolled directly
+    if (!opts.beside) wheelScrolls(target, this.el);
   }
   private lines(tip: Tip) {
     return tooltipNodes(tip.lines);
@@ -118,18 +119,28 @@ class Caption {
     );
     this.el.hidden = false;
     this.el.scrollTop = 0;
-    // below the element, or above it when there's no room
     const r = target.getBoundingClientRect();
-    const w = this.el.offsetWidth, ht = this.el.offsetHeight;
     if (this.beside && !this.pinned) {
-      // beside the list, level with the hovered row, so it never covers the list or the pointer
-      const p = this.beside.getBoundingClientRect();
-      this.el.style.left = `${p.right + 8 + w <= window.innerWidth ? p.right + 8 : Math.max(8, p.left - w - 8)}px`;
-      this.el.style.top = `${Math.max(8, Math.min(r.top, window.innerHeight - ht - 8))}px`;
-      return;
+      // the gem list: level with the hovered row, in front of the list's popover
+      this.el.classList.add("beside");
+      return this.placeBeside(this.beside, r.top);
     }
+    Object.assign(this.el.style, { maxWidth: "", left: "0" }); // measure unsqueezed
+    // below the element, or above it when there's no room
+    const w = this.el.offsetWidth, ht = this.el.offsetHeight;
     this.el.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - w - 8))}px`;
     this.el.style.top = `${r.bottom + ht + 8 > window.innerHeight ? Math.max(8, r.top - ht - 6) : r.bottom + 6}px`;
+  }
+  /** Right of `panel`, else left; if neither fits, the roomier side with the card narrowed, so it never covers the panel. */
+  private placeBeside(panel: HTMLElement, top: number) {
+    Object.assign(this.el.style, { maxWidth: "", left: "0" });
+    const p = panel.getBoundingClientRect();
+    const right = window.innerWidth - p.right - 16, left = p.left - 16;
+    const w = this.el.offsetWidth;
+    const onRight = right >= w || (left < w && right >= left);
+    this.el.style.maxWidth = `${Math.min(w, onRight ? right : left)}px`;
+    this.el.style.left = `${onRight ? p.right + 8 : p.left - 8 - this.el.offsetWidth}px`;
+    this.el.style.top = `${Math.max(8, Math.min(top, window.innerHeight - this.el.offsetHeight - 8))}px`;
   }
   hide(force = false) {
     if (this.pinned && !force) return;
@@ -155,11 +166,7 @@ class Caption {
     this.pinned = true;
     this.panel = panel;
     this.el.querySelector(".tip-edit")?.remove();
-    const p = panel.getBoundingClientRect();
-    const w = this.el.offsetWidth, ht = this.el.offsetHeight;
-    const left = p.right + 8 + w <= window.innerWidth ? p.right + 8 : Math.max(8, p.left - w - 8);
-    this.el.style.left = `${left}px`;
-    this.el.style.top = `${Math.max(8, Math.min(p.top, window.innerHeight - ht - 8))}px`;
+    this.placeBeside(panel, panel.getBoundingClientRect().top);
   }
 }
 
