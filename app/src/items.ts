@@ -122,6 +122,7 @@ export class ItemsView {
   private slot?: string;
   private itemId?: number;
   private editing?: { id: number; lines: string[]; saved: string };
+  private starting?: number; // item whose text is being fetched to edit it
   private previewSeq = 0;
   private previewTimer = 0;
   private pasting = false;
@@ -236,9 +237,9 @@ export class ItemsView {
     this.open = true;
     this.slot = slot;
     this.itemId = itemId;
-    this.draw();
     // clicking an item goes straight to editing it
     if (!this.editing && itemId) void this.startEdit(itemId);
+    else this.draw();
   }
 
   /** Run an engine command; on success select the item it added (if any). */
@@ -277,6 +278,7 @@ export class ItemsView {
     this.hideHover(); // the hovered element is about to be replaced
     // list and detail scroll on their own; keep both positions across redraws
     const scrolled = [...(this.root.querySelector(".sheet-body")?.children ?? [])].map((c) => c.scrollTop);
+    const height = this.root.querySelector<HTMLElement>(".item-sheet")?.offsetHeight;
     // the sheet lies over the equipment view, so what's under it never moves
     const under = [this.inventory(), h("p", { className: "muted small sheet-hint" }, "Click a slot to see its items, edit them or evaluate a new one.")];
     if (!this.open) {
@@ -294,6 +296,8 @@ export class ItemsView {
     // Esc closes the sheet, unless the editor or paste box already used it
     sheet.addEventListener("keydown", (e) => e.key === "Escape" && !e.defaultPrevented && this.close());
     this.root.replaceChildren(...under, sheet);
+    // the sheet keeps its size (full height if just opened) until the preview is in
+    if (sheet.querySelector(".item-panel .loading")) sheet.style.height = height ? `${height}px` : "70%";
     this.syncDirty();
     [...body.children].forEach((c, i) => (c.scrollTop = scrolled[i] ?? 0));
     // a selected version that isn't equipped: show what equipping it would do (edits report themselves)
@@ -451,8 +455,13 @@ export class ItemsView {
       col.append(h("p", { className: "muted" }, "Select an item to preview it."));
       return col;
     }
-    const card = h("div", { className: `item-card ${RARITY[item.rarity] ?? ""}` }, h("p", { className: "muted small" }, "Loading preview…"));
+    const card = h("div", { className: `item-card loading ${RARITY[item.rarity] ?? ""}`, role: "status", ariaLabel: "Loading preview" });
     const status = h("p", { className: "item-status small", role: "status" });
+
+    if (this.starting === item.id && !this.editing) {
+      col.append(card);
+      return col;
+    }
 
     if (this.editing?.id === item.id) {
       const editing = this.editing;
@@ -626,15 +635,19 @@ export class ItemsView {
   }
 
   private async startEdit(id: number) {
+    this.starting = id;
+    this.draw();
     try {
       const text = (await this.call("itemText", { id }, true)) as string;
       if (this.itemId !== id) return; // another item was clicked meanwhile
       const saved = text.replace(/\n+$/, "");
       this.editing = { id, lines: saved.split("\n"), saved };
-      this.draw();
     } catch {
       /* status bar shows the error */
     }
+    if (this.starting !== id) return;
+    this.starting = undefined;
+    this.draw();
   }
 
   private async copyText(id: number, button: HTMLButtonElement, status: HTMLElement) {
@@ -665,6 +678,8 @@ export class ItemsView {
         if (seq !== this.previewSeq) return;
         const p = r as Preview;
         card.className = `item-card ${RARITY[p.rarity] ?? ""}`;
+        card.removeAttribute("role"); // it only announced the loading
+        card.removeAttribute("aria-label");
         // re-rendering drops the focused card input: remember it and put the caret back
         const a = document.activeElement;
         const focused = a instanceof HTMLTextAreaElement && card.contains(a)
@@ -677,12 +692,18 @@ export class ItemsView {
           status.textContent = "";
           status.classList.remove("error");
         }
+        this.releaseSheet();
       })
       .catch((e) => {
         if (seq !== this.previewSeq) return;
-        card.classList.remove("stale");
+        card.classList.remove("stale", "loading");
         status.textContent = errorText(e);
         status.classList.add("error");
+        this.releaseSheet();
       });
+  }
+
+  private releaseSheet() {
+    this.root.querySelector<HTMLElement>(".item-sheet")?.style.removeProperty("height");
   }
 }

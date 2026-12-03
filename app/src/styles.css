@@ -337,6 +337,10 @@ select { font: inherit; color: var(--text); background: var(--panel-2); border: 
 /* tooltip-sized like PoB / the game: never stretched to the window */
 .item-card { flex: none; width: min(380px, 100%); padding: 12px 16px; border: 1px solid var(--border); border-radius: 6px; background: #0d0c0f; text-align: center; transition: opacity .15s; }
 .item-card.stale { opacity: .6; }
+.item-card.loading { display: grid; place-items: center; min-height: 160px; opacity: 1; }
+.item-card.loading::after { content: ""; width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--border); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .item-card.loading::after { animation-duration: 2.4s; } }
 .item-card.normal { border-color: #8a8a8a; } .item-card.magic { border-color: var(--magic); } .item-card.rare { border-color: #a8a84a; } .item-card.unique { border-color: var(--unique); }
 .item-card hr { border: 0; border-top: 1px solid #2c2a25; margin: 6px 0; }
 .item-card .tip-title { font: 16px Georgia, serif; }
