@@ -733,7 +733,19 @@ function handlers.tree()
 				-- same skip rules as PassiveTree's connector building
 				if id < otherId and shown(other) and node.ascendancyName == other.ascendancyName
 					and node.classesStart == nil and other.classesStart == nil then
-					table.insert(edges, { id, otherId })
+					-- PoE2 links can curve with their own radius (connection.orbit, signed by side, as in
+					-- PassiveTree:BuildConnector); send it as a signed world radius in the link's direction
+					local from, to, orbit = id, otherId, 0
+					for _, c in ipairs(node.connections or { }) do
+						if c.id == otherId then orbit = c.orbit or 0 end
+					end
+					if orbit == 0 then
+						for _, c in ipairs(other.connections or { }) do
+							if c.id == id and (c.orbit or 0) ~= 0 then from, to, orbit = otherId, id, c.orbit end
+						end
+					end
+					local radius = orbit ~= 0 and tree.orbitRadii[math.abs(orbit) + 1]
+					table.insert(edges, { from, to, radius and radius * tree.scaleImage * (orbit > 0 and 1 or -1) or 0 })
 				end
 			end
 		end

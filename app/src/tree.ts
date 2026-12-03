@@ -29,7 +29,7 @@ type AscendancyArt = { name: string; image: string; x: number; y: number; w: num
 export type TreeData = {
   version: string;
   nodes: TreeNode[];
-  edges: [number, number][];
+  edges: [number, number, number][]; // from, to, signed curve radius (0 = none)
   classes: { id: number; name: string; ascendancies: { id: number; name: string }[] }[];
   art: { classes: Record<string, ClassArt>; ascendancies: AscendancyArt[] };
 };
@@ -95,7 +95,7 @@ export class TreeView {
   private data?: TreeData;
   private nodes: TreeNode[] = [];
   private byId = new Map<number, TreeNode>();
-  private edges: [TreeNode, TreeNode][] = [];
+  private edges: [TreeNode, TreeNode, number][] = [];
   private state?: TreeState;
   private alloc = new Set<number>();
   private hover?: TreeNode;
@@ -163,7 +163,7 @@ export class TreeView {
     this.nodes = data.nodes;
     this.byId = new Map(data.nodes.map((n) => [n.id, n]));
     this.edges = data.edges
-      .map(([a, b]) => [this.byId.get(a), this.byId.get(b)] as [TreeNode, TreeNode])
+      .map(([a, b, r]) => [this.byId.get(a), this.byId.get(b), r ?? 0] as [TreeNode, TreeNode, number])
       .filter(([a, b]) => a && b);
     this.sprites.use(data.version);
     this.fit();
@@ -292,10 +292,10 @@ export class TreeView {
     const px = 1 / scale; // one CSS pixel in world units
     for (const pass of [false, true]) {
       ctx.beginPath();
-      for (const [a, b] of this.edges) {
+      for (const [a, b, r] of this.edges) {
         if ((this.alloc.has(a.id) && this.alloc.has(b.id)) !== pass) continue;
         if (!visible(a.x, a.y) && !visible(b.x, b.y)) continue;
-        this.edgePath(a, b);
+        this.edgePath(a, b, r);
       }
       ctx.lineWidth = Math.max(pass ? 12 : 7, (pass ? 2.5 : 1) * px);
       ctx.strokeStyle = pass ? "#e0bf6e" : "#4d473c";
@@ -386,10 +386,22 @@ export class TreeView {
     ctx.globalAlpha = 1;
   }
 
-  /** Same-group, same-orbit links are arcs around the group centre (as in PoB); everything else is straight. */
-  private edgePath(a: TreeNode, b: TreeNode) {
+  /**
+   * Links with their own radius curve around a centre beside them (PoB's BuildConnector); same-group,
+   * same-orbit links are arcs around the group centre; everything else is straight.
+   */
+  private edgePath(a: TreeNode, b: TreeNode, radius = 0) {
     const ctx = this.ctx;
-    if (a.g === b.g && a.o === b.o && a.o > 0) {
+    const dx = b.x - a.x, dy = b.y - a.y, dist = Math.hypot(dx, dy);
+    if (radius && dist < Math.abs(radius) * 2) {
+      const perp = Math.sqrt(radius * radius - (dist * dist) / 4) * Math.sign(radius);
+      const cx = a.x + dx / 2 + perp * (dy / dist), cy = a.y + dy / 2 - perp * (dx / dist);
+      const a1 = Math.atan2(a.y - cy, a.x - cx);
+      let d = Math.atan2(b.y - cy, b.x - cx) - a1;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      ctx.moveTo(a.x, a.y);
+      ctx.arc(cx, cy, Math.abs(radius), a1, a1 + d, d < 0);
+    } else if (a.g === b.g && a.o === b.o && a.o > 0) {
       const r = Math.hypot(a.x - a.cx, a.y - a.cy);
       const a1 = Math.atan2(a.y - a.cy, a.x - a.cx);
       let d = Math.atan2(b.y - a.cy, b.x - a.cx) - a1;
