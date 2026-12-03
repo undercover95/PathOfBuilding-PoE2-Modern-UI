@@ -715,6 +715,8 @@ function handlers.tree()
 			local overlay, icon = node.overlay, node.icon
 			if node.type == "ClassStart" then
 				overlay, icon = nil, nil
+			elseif node.type == "Socket" or node.containJewelSocket then
+				icon = nil -- PoB draws only the socket frame (node.overlay), not the node's icon
 			elseif node.type == "AscendClassStart" then
 				overlay, icon = { alloc = "AscendancyMiddle", path = "AscendancyMiddle", unalloc = "AscendancyMiddle" }, nil
 			end
