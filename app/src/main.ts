@@ -76,6 +76,11 @@ const CHARACTER_HELP: Record<string, string> = {
   ManaRegenRecovery: "Mana regenerated per second.",
   EnergyShieldRegenRecovery: "Energy shield regenerated per second (separate from its recharge).",
   NetLifeRegen: "Life recovered per second after life drains and costs are subtracted.",
+  "Spec:LifeInc": "Total increased maximum life from allocated passives.",
+  "Spec:ManaInc": "Total increased maximum mana from allocated passives.",
+  "Spec:EnergyShieldInc": "Total increased energy shield from allocated passives.",
+  "Spec:EvasionInc": "Total increased evasion rating from allocated passives.",
+  "Spec:ArmourInc": "Total increased armour from allocated passives.",
 };
 
 /**
@@ -145,7 +150,7 @@ function renderTreeStats(rows: StatRow[]) {
       ? [
           el("h3", "", "From the tree"),
           ...rows.map((r) =>
-            el("div", "stat", el("span", "muted small", stripCodes(r.label).replace(/:\s*$/, "")), el("strong", "", colored(r.value))),
+            Object.assign(el("div", "stat", el("span", "muted small", stripCodes(r.label).replace(/:\s*$/, "")), el("strong", "", colored(r.value))), { title: CHARACTER_HELP[r.key] ?? "" }),
           ),
         ]
       : []),

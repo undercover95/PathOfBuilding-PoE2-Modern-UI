@@ -284,3 +284,4 @@ select { font: inherit; color: var(--text); background: var(--panel-2); border: 
 .paste-result { display: grid; gap: 8px; }
 .paste-result[hidden], .paste-box textarea[hidden] { display: none; }
 .paste-result .item-card { width: 100%; }
+.tree-stats .stat { pointer-events: auto; cursor: help; }
