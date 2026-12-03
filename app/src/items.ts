@@ -78,15 +78,18 @@ export class ItemsView {
     document.body.append(this.hoverCard);
   }
 
-  /** Show PoB's preview of `id` (compared in `slot`) beside `target` while the pointer is on it. */
-  private attachHover(target: HTMLElement, id: number | undefined, slot: string | undefined) {
+  /**
+   * Show PoB's preview of `id` (compared in `slot`) beside `target` while the pointer is on it.
+   * With `compareTo` it also compares against that other version (see itemTooltip in the bridge).
+   */
+  private attachHover(target: HTMLElement, id: number | undefined, slot: string | undefined, compareTo?: number, compareLabel?: string) {
     if (!id) return;
     target.addEventListener("mouseenter", () => {
       this.hoverTarget = target;
-      const key = `${id}|${slot ?? ""}`;
+      const key = `${id}|${slot ?? ""}|${compareTo ?? ""}`;
       let p = this.hoverCache.get(key);
       if (!p) {
-        p = this.call("itemTooltip", { id, slot }, true) as Promise<Preview>;
+        p = this.call("itemTooltip", { id, slot, compareTo, compareLabel }, true) as Promise<Preview>;
         p.catch(() => this.hoverCache.delete(key));
         this.hoverCache.set(key, p);
       }
@@ -223,9 +226,15 @@ export class ItemsView {
     const col = h("div", { className: "versions", role: "group", ariaLabel: "Items for this slot" }, h("h3", {}, slot ? slot.label : "Items"));
     // number versions that share a name, so copies are told apart
     const seen = new Map<string, number>();
+    const label = new Map<number, string>(); // "v2" etc., for copies that share a name
     for (const item of this.fitting()) {
       const n = (seen.get(item.name) ?? 0) + 1;
       seen.set(item.name, n);
+      if (n > 1) label.set(item.id, `v${n}`);
+    }
+    const selected = this.eq.items.find((i) => i.id === this.itemId);
+    for (const item of this.fitting()) {
+      const n = Number(label.get(item.id)?.slice(1) ?? 1);
       const here = item.equipped.includes(this.slot!);
       const state = here ? "Equipped" : "Not equipped";
       const chip = h(
@@ -234,7 +243,9 @@ export class ItemsView {
         h("span", { className: RARITY[item.rarity] ?? "" }, item.name, n > 1 ? h("span", { className: "muted" }, ` · v${n}`) : null),
         h("span", { className: "muted small" }, state),
       );
-      this.attachHover(chip, item.id, this.slot);
+      // compare with the selected version too, unless that is the equipped one (PoB already compares with it)
+      const compareTo = selected && selected.id !== item.id && !selected.equipped.includes(this.slot!) ? selected.id : undefined;
+      this.attachHover(chip, item.id, this.slot, compareTo, compareTo ? label.get(compareTo) : undefined);
       col.append(chip);
     }
     if (!this.fitting().length) col.append(h("p", { className: "muted small" }, "No items for this slot yet."));
@@ -313,6 +324,8 @@ export class ItemsView {
           btn("Cancel", () => ((this.editing = undefined), this.draw())),
           btn("Save as new version", () => this.save("addItemVersion", { text: editing.lines.join("\n") }, true)),
           btn("Save", () => this.save("saveItem", { id: item.id, text: editing.lines.join("\n") }, false), "primary"),
+          // an unequipped version: save the edit and put it on in one step
+          this.slot && !item.equipped.includes(this.slot) ? btn("Save and equip", () => this.saveAndEquip(item.id, editing.lines.join("\n")), "primary") : null,
         ),
         status,
         // editor beside the live preview (wraps under it on narrow windows)
@@ -351,6 +364,14 @@ export class ItemsView {
       this.editing = undefined;
       this.draw();
     }
+  }
+
+  private async saveAndEquip(id: number, text: string) {
+    const slot = this.slot;
+    if (!(await this.run("saveItem", { id, text }))) return; // PoB rejected the edit: stay in edit mode
+    if (!(await this.run("equipItem", { slot, id }))) return;
+    this.editing = undefined;
+    this.draw();
   }
 
   private async startEdit(id: number) {

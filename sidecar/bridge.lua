@@ -420,6 +420,22 @@ function handlers.itemTooltip(args)
 	local item = args.text and parseItem(args.text) or itemById(args.id)
 	local tooltip = new("Tooltip"):Tooltip()
 	build.itemsTab:AddItemTooltip(tooltip, item, args.slot and build.itemsTab.slots[args.slot] or nil)
+	-- Optional comparison with another version of the item in the same slot (args.compareTo): PoB's
+	-- calculator puts each one in the slot (repSlotName/repItem, as AddItemTooltip does for the
+	-- equipped item) and PoB's own comparison lists the difference. The build itself isn't changed.
+	local other = args.compareTo and build.itemsTab.items[tonumber(args.compareTo)]
+	if other and other ~= item and args.slot then
+		local calcFunc = build.calcsTab:GetMiscCalculator()
+		local withOther = calcFunc({ repSlotName = args.slot, repItem = other })
+		local withThis = calcFunc({ repSlotName = args.slot, repItem = item })
+		-- copies share a name, so the UI passes its version label (e.g. "v3") to tell them apart
+		local header = "^7Compared with " .. colorCodes[other.rarity] .. other.name
+			.. (args.compareLabel and (" · " .. tostring(args.compareLabel)) or "") .. "^7 (selected):"
+		tooltip:AddSeparator(14)
+		if build:AddStatComparesToTooltip(tooltip, withOther, withThis, header) == 0 then
+			tooltip:AddLine(14, header .. " ^8no stat changes")
+		end
+	end
 	local lines = { }
 	for _, line in ipairs(tooltipLines(tooltip)) do
 		-- drop PoB's keyboard hint ("Press Ctrl+D ... to disable stat differences"); it doesn't apply here
