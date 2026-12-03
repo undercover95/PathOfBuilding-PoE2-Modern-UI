@@ -60,7 +60,7 @@ class Sprites {
   private manifest: Record<string, string> = {};
   private images = new Map<string, HTMLImageElement>();
   private base = "";
-  constructor(private onLoad: () => void) {}
+  constructor(private onLoad: () => void) { }
 
   async use(version: string) {
     this.base = `/tree-art/${version}/`;

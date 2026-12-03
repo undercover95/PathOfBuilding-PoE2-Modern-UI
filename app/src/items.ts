@@ -158,7 +158,7 @@ export class ItemsView {
         const left = r.right + 10 + w <= window.innerWidth ? r.right + 10 : Math.max(8, r.left - w - 10);
         this.hoverCard.style.left = `${left}px`;
         this.hoverCard.style.top = `${Math.max(8, Math.min(r.top, window.innerHeight - ht - 8))}px`;
-      }).catch(() => {});
+      }).catch(() => { });
     });
     target.addEventListener("mouseleave", () => this.hoverKeep.leave());
     wheelScrolls(target, this.hoverCard);
@@ -214,7 +214,7 @@ export class ItemsView {
         }
         return r;
       })
-      .catch(() => {}); // call() already shows the error in the status bar
+      .catch(() => { }); // call() already shows the error in the status bar
   }
 
   private draw() {
@@ -268,9 +268,9 @@ export class ItemsView {
         ? h("span", { className: "tile-label" }, SLOT_LABEL[s.name] ?? s.label)
         : oneLine
           ? h("span", { className: "tile-name one-line" }, name)
-        : big
-          ? h("span", { className: "tile-name" }, name, item.base && item.base !== name ? h("span", { className: "tile-base" }, item.base) : null)
-          : h("span", { className: "tile-glyph" }, glyph(name)),
+          : big
+            ? h("span", { className: "tile-name" }, name, item.base && item.base !== name ? h("span", { className: "tile-base" }, item.base) : null)
+            : h("span", { className: "tile-glyph" }, glyph(name)),
     );
     if (item) {
       // the item's picture replaces the text once it has loaded (on demand, cached by itemart.ts)

@@ -100,7 +100,7 @@ class Caption {
         .then((tip) => {
           if (this.target === target) this.show(target, this.lines(tip), opts.icon, opts.hint, tip.lineage, this.pinned ? undefined : opts.edit);
         })
-        .catch(() => {});
+        .catch(() => { });
     });
     target.addEventListener("mouseleave", () => this.keep.leave());
     // a list row's wheel must scroll its list; that card is beside it and can be scrolled directly
@@ -158,7 +158,7 @@ class Caption {
       this.show(last.target, this.lines(tip), last.opts.icon, last.opts.hint, tip.lineage);
       this.pinBeside(panel);
       this.el.scrollTop = scroll;
-    }).catch(() => {});
+    }).catch(() => { });
   }
   /** Keep the card open next to `panel` (the gem editor), right of it or left when there's no room. */
   pinBeside(panel: HTMLElement) {
@@ -261,14 +261,14 @@ export class SkillsView {
   scheduleDps() {
     clearTimeout(this.dpsTimer);
     if (this.root.offsetParent === null) return;
-    this.gems().catch(() => {}); // warm the catalogue so the gem search opens instantly
+    this.gems().catch(() => { }); // warm the catalogue so the gem search opens instantly
     this.dpsTimer = window.setTimeout(() => {
       this.call("skillDps", undefined, true)
         .then((d) => {
           this.dps = d as Record<string, number>;
           this.draw();
         })
-        .catch(() => {});
+        .catch(() => { });
     }, 250);
   }
 
@@ -317,8 +317,8 @@ export class SkillsView {
     const remove = g.source
       ? h("span", { className: "muted small source" }, "From item")
       : chip("✕", false, "Remove skill", () => {
-          if (confirm(`Remove ${title}?`)) this.call("removeSkillGroup", { group: g.index });
-        }, " danger");
+        if (confirm(`Remove ${title}?`)) this.call("removeSkillGroup", { group: g.index });
+      }, " danger");
     // on/off + remove belong to the skill itself; the set chips say where it's equipped
     const actions = h(
       "div",
@@ -360,7 +360,7 @@ export class SkillsView {
 
   private captionFor(el: HTMLElement, gem: Gem | undefined, g: SkillGroup) {
     if (!gem) return this.caption.attach(el, stripCodes(g.label));
-    const notes = [!gem.enabled && "Disabled", gem.error && stripCodes(gem.error), ].filter(Boolean).join(" · ");
+    const notes = [!gem.enabled && "Disabled", gem.error && stripCodes(gem.error),].filter(Boolean).join(" · ");
     this.caption.attach(el, gem.name, {
       icon: iconUrl(gem.gemId),
       hint: notes,
@@ -407,7 +407,7 @@ export class SkillsView {
     const choose = (gem?: CatalogGem) => {
       if (!gem) return;
       this.popover.close();
-      pick(gem).catch(() => {});
+      pick(gem).catch(() => { });
     };
     const update = () => {
       const q = input.value.trim().toLowerCase();
