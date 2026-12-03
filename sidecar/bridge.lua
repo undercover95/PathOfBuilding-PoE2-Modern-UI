@@ -293,11 +293,58 @@ function handlers.newBuild()
 	return summary()
 end
 
+-- Remove skill group `index` as SkillListControl:OnSelDelete does (without its confirmation popup),
+-- keeping the main-skill pointers on the same groups. The caller recalculates.
+local function removeGroupAt(index)
+	local group = build.skillsTab.socketGroupList[index]
+	table.remove(build.skillsTab.socketGroupList, index)
+	if build.skillsTab.displayGroup == group then
+		build.skillsTab:SetDisplayGroup()
+	end
+	if build.mainSocketGroup > index then
+		build.mainSocketGroup = build.mainSocketGroup - 1
+	end
+	if (build.calcsTab.input.skill_number or 1) > index then
+		build.calcsTab.input.skill_number = build.calcsTab.input.skill_number - 1
+	end
+	build.buildFlag = true
+end
+
+-- Importing a character twice into one PoB build without "Delete skills" repeats every group, which
+-- doubles Spirit reservations and Full DPS. Drop groups that exactly repeat an earlier one (same gems,
+-- levels, quality, on/off state). Item-granted groups are left to PoB, which regenerates them.
+local function removeDuplicateSkillGroups()
+	local function key(group)
+		local parts = { tostring(group.enabled ~= false), group.label or "" }
+		for _, gem in ipairs(group.gemList) do
+			table.insert(parts, table.concat({ gem.gemId or gem.nameSpec or "?", gem.level or "", gem.quality or "", tostring(gem.enabled ~= false) }, "/"))
+		end
+		return table.concat(parts, "|")
+	end
+	local seen, removed = { }, 0
+	local i = 1
+	while i <= #build.skillsTab.socketGroupList do
+		local group = build.skillsTab.socketGroupList[i]
+		local k = not group.source and #group.gemList > 0 and key(group)
+		if k and seen[k] then
+			removeGroupAt(i)
+			removed = removed + 1
+		else
+			if k then seen[k] = true end
+			i = i + 1
+		end
+	end
+	return removed
+end
+
 function handlers.loadXml(args)
 	assert(type(args.xml) == "string" and args.xml:find("<PathOfBuilding"), "args.xml must be PoB build XML")
 	loadBuildFromXML(args.xml, args.name)
+	local removed = removeDuplicateSkillGroups()
 	recalc() -- the loaded file may not mark any skill for Full DPS
-	return summary()
+	local s = summary()
+	s.removedDuplicates = removed > 0 and removed or nil
+	return s
 end
 
 function handlers.exportXml()
@@ -493,19 +540,8 @@ function handlers.removeSkillGroup(args)
 	local index = tonumber(args.group)
 	local group = skillGroup(index)
 	assert(not group.source, "this skill comes from an item and can't be removed")
-	-- as SkillListControl:OnSelDelete, without its confirmation popup (the UI confirms)
-	table.remove(build.skillsTab.socketGroupList, index)
-	if build.skillsTab.displayGroup == group then
-		build.skillsTab:SetDisplayGroup()
-	end
-	if build.mainSocketGroup > index then
-		build.mainSocketGroup = build.mainSocketGroup - 1
-	end
-	if (build.calcsTab.input.skill_number or 1) > index then
-		build.calcsTab.input.skill_number = build.calcsTab.input.skill_number - 1
-	end
+	removeGroupAt(index) -- the UI confirms
 	build.skillsTab:AddUndoState()
-	build.buildFlag = true
 	recalc()
 	return summary()
 end

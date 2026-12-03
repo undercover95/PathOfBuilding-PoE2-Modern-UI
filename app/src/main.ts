@@ -18,6 +18,8 @@ type Summary = {
   equipment: Equipment;
   skills: SkillGroup[];
   mainSkill: MainSkill;
+  removedDuplicates?: number; // set by loadXml when it dropped repeated skill groups
+
 };
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -165,6 +167,12 @@ function render(s: Summary) {
   itemsView.render(s.equipment);
 }
 
+/** Status text when loading a build dropped repeated skill groups (see removeDuplicateSkillGroups in the bridge). */
+function duplicatesNote(result: unknown) {
+  const n = (result as Summary | undefined)?.removedDuplicates;
+  return n ? `Removed ${n} duplicate skill group${n === 1 ? "" : "s"} (the build was imported more than once)` : undefined;
+}
+
 let busy = Promise.resolve();
 
 /**
@@ -182,7 +190,7 @@ function call(cmd: string, args?: Record<string, unknown>, quiet = false): Promi
       const result = await invoke("pob", { cmd, args });
       if (result && typeof result === "object" && "character" in result) render(result as Summary);
       if (!quiet) {
-        statusEl.textContent = `Ready · ${cmd} took ${Math.round(performance.now() - t)} ms`;
+        statusEl.textContent = duplicatesNote(result) ?? `Ready · ${cmd} took ${Math.round(performance.now() - t)} ms`;
         statusEl.classList.remove("error");
       }
       return result;
@@ -230,7 +238,7 @@ function setupImport() {
     pobWaiting = false;
     if (payload.ok && payload.summary) {
       render(payload.summary);
-      statusEl.textContent = `Imported “${payload.name}” from Path of Building`;
+      statusEl.textContent = `Imported “${payload.name}” from Path of Building` + (duplicatesNote(payload.summary) ? ` · ${duplicatesNote(payload.summary)}` : "");
       statusEl.classList.remove("error");
       dialog.close();
     } else {
