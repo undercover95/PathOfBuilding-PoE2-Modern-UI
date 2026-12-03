@@ -86,13 +86,15 @@ class Caption {
   }
   private last?: { target: HTMLElement; opts: { load?: () => Promise<Tip>; icon?: string; hint?: string } };
   private panel?: HTMLElement;
+  private beside?: HTMLElement; // show next to this panel (e.g. the gem list) instead of under the target
   private pinned = false; // shown beside the open gem editor; hover elsewhere doesn't replace it
-  attach(target: HTMLElement, quick: string, opts: { load?: () => Promise<Tip>; icon?: string; hint?: string; edit?: () => void } = {}) {
+  attach(target: HTMLElement, quick: string, opts: { load?: () => Promise<Tip>; icon?: string; hint?: string; edit?: () => void; beside?: HTMLElement } = {}) {
     target.addEventListener("mouseenter", () => {
       if (this.pinned) return;
       this.keep.stay();
       this.target = target;
       this.last = { target, opts };
+      this.beside = opts.beside;
       this.show(target, [h("strong", {}, quick)], opts.icon, opts.hint, false, opts.edit);
       opts.load?.()
         .then((tip) => {
@@ -119,6 +121,13 @@ class Caption {
     // below the element, or above it when there's no room
     const r = target.getBoundingClientRect();
     const w = this.el.offsetWidth, ht = this.el.offsetHeight;
+    if (this.beside && !this.pinned) {
+      // beside the list, level with the hovered row, so it never covers the list or the pointer
+      const p = this.beside.getBoundingClientRect();
+      this.el.style.left = `${p.right + 8 + w <= window.innerWidth ? p.right + 8 : Math.max(8, p.left - w - 8)}px`;
+      this.el.style.top = `${Math.max(8, Math.min(r.top, window.innerHeight - ht - 8))}px`;
+      return;
+    }
     this.el.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - w - 8))}px`;
     this.el.style.top = `${r.bottom + ht + 8 > window.innerHeight ? Math.max(8, r.top - ht - 6) : r.bottom + 6}px`;
   }
@@ -416,7 +425,7 @@ export class SkillsView {
             h("span", { className: "muted small gem-tags" }, g.tags ?? ""),
           );
           li.setAttribute("aria-selected", String(i === active));
-          this.caption.attach(li, g.name, { icon, load: () => this.tip(this.catalogTips, g.id, { gemId: g.id }) });
+          this.caption.attach(li, g.name, { icon, beside: this.popover.el, load: () => this.tip(this.catalogTips, g.id, { gemId: g.id }) });
           return li;
         }),
       );
