@@ -1,17 +1,17 @@
-//! Import through the official Path of Building 2 app: launch it, let the user sign in and import
+//! Import through the Path of Building 2 app in the repo's submodule: launch it, let the user sign in and import
 //! their character there (PoB's own, GGG-approved login), and load the build as soon as it is saved.
 //! We never read PoB's settings or login token: we only watch its Builds folder for saved .xml files.
 
-use crate::{call_sidecar, Pob};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter};
 
-const EXE_NAME: &str = "Path of Building-PoE2.exe";
+// the submodule stores the spaces in the name as "{space}"
+const EXE_NAME: &str = "Path{space}of{space}Building-PoE2.exe";
 const WATCH_LIMIT: Duration = Duration::from_secs(30 * 60);
 const POLL: Duration = Duration::from_millis(1000);
 
@@ -19,52 +19,50 @@ const POLL: Duration = Duration::from_millis(1000);
 #[derive(Default)]
 pub struct Watching(Arc<AtomicBool>);
 
-/// Official PoB's executable: POB_EXE if set, else the per-user installer's default location.
+fn repo_pob() -> PathBuf {
+    crate::project_root().join("vendor/PathOfBuilding-PoE2")
+}
+
+/// The repo's PoB executable, or POB_EXE if set.
 fn exe() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("POB_EXE").map(PathBuf::from) {
-        return p.is_file().then_some(p);
-    }
-    let p = PathBuf::from(std::env::var_os("APPDATA")?).join("Path of Building Community (PoE2)").join(EXE_NAME);
+    let p = std::env::var_os("POB_EXE").map(PathBuf::from).unwrap_or_else(|| repo_pob().join("runtime").join(EXE_NAME));
     p.is_file().then_some(p)
 }
 
-/// PoB's default builds folder (Documents\Path of Building (PoE2)\Builds), or POB_BUILDS_DIR.
+/// PoB's default builds folder or POB_BUILDS_DIR. A copy run from the
+/// repo is in PoB's dev mode, which keeps user data next to its scripts (src/Builds, git-ignored).
 /// shortcut: a custom build path set inside PoB is not detected (it lives next to PoB's login token
 /// in Settings.xml, which we deliberately don't read); set POB_BUILDS_DIR instead.
-fn builds_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    if let Some(p) = std::env::var_os("POB_BUILDS_DIR") {
-        return Ok(PathBuf::from(p));
-    }
-    let docs = app.path().document_dir().map_err(|e| format!("Can't find your Documents folder: {e}"))?;
-    Ok(docs.join("Path of Building (PoE2)").join("Builds"))
+fn builds_dir() -> PathBuf {
+    std::env::var_os("POB_BUILDS_DIR").map(PathBuf::from).unwrap_or_else(|| repo_pob().join("src").join("Builds"))
 }
 
 #[tauri::command]
-pub fn pob_desktop_status(app: AppHandle) -> Value {
+pub fn pob_desktop_status() -> Value {
     json!({
         "exe": exe().map(|p| p.display().to_string()),
-        "buildsDir": builds_dir(&app).ok().map(|p| p.display().to_string()),
+        "buildsDir": builds_dir().display().to_string(),
     })
 }
 
 fn start_pob() -> Result<Child, String> {
-    let exe = exe().ok_or("Official Path of Building 2 wasn't found. Install it, or set POB_EXE to its .exe.")?;
+    let exe = exe().ok_or("Path of Building wasn't found in vendor/. Fetch the git submodule, or set POB_EXE to its .exe.")?;
     Command::new(&exe)
         .current_dir(exe.parent().unwrap())
         .spawn()
         .map_err(|e| format!("Couldn't start Path of Building: {e}"))
 }
 
-/// Just start official PoB (for comparing against it); no build watching.
+/// Just start PoB (for comparing against it); no build watching.
 #[tauri::command]
 pub fn pob_desktop_run() -> Result<(), String> {
     start_pob().map(|_| ())
 }
 
-/// Start official PoB and watch for a build saved after this moment.
+/// Start PoB and watch for a build saved after this moment.
 #[tauri::command]
 pub fn pob_desktop_launch(app: AppHandle, watching: tauri::State<'_, Watching>) -> Result<(), String> {
-    let dir = builds_dir(&app)?;
+    let dir = builds_dir();
     let child = start_pob()?;
     if watching.0.swap(true, Ordering::SeqCst) {
         return Ok(()); // already watching from an earlier click; the new PoB window saves to the same folder
@@ -72,16 +70,17 @@ pub fn pob_desktop_launch(app: AppHandle, watching: tauri::State<'_, Watching>) 
     let flag = watching.0.clone();
     let started = SystemTime::now();
     std::thread::spawn(move || {
-        let outcome = watch(&app, &dir, started, child);
+        let outcome = watch(&dir, started, child);
         flag.store(false, Ordering::SeqCst);
         let _ = app.emit("pob-desktop-import", outcome);
     });
     Ok(())
 }
 
-/// Poll the builds folder until a new .xml appears and stops changing, then load it into the engine.
+/// Poll the builds folder until a new .xml appears and stops changing, then hand it to the UI, which loads it
+/// into a build tab of its own.
 /// Gives up when PoB is closed without saving, or after WATCH_LIMIT.
-fn watch(app: &AppHandle, dir: &Path, started: SystemTime, mut child: Child) -> Value {
+fn watch(dir: &Path, started: SystemTime, mut child: Child) -> Value {
     let deadline = std::time::Instant::now() + WATCH_LIMIT;
     let mut candidate: Option<(PathBuf, u64)> = None;
     while std::time::Instant::now() < deadline {
@@ -90,7 +89,7 @@ fn watch(app: &AppHandle, dir: &Path, started: SystemTime, mut child: Child) -> 
             let size = std::fs::metadata(&newest).map(|m| m.len()).unwrap_or(0);
             // same file and size on two polls in a row = PoB finished writing it
             if candidate.as_ref() == Some(&(newest.clone(), size)) && size > 0 {
-                return load(app, &newest);
+                return read(&newest);
             }
             candidate = Some((newest, size));
             continue;
@@ -123,16 +122,11 @@ fn newest_xml_since(dir: &Path, since: SystemTime) -> Option<PathBuf> {
     best.map(|(_, p)| p)
 }
 
-fn load(app: &AppHandle, path: &Path) -> Value {
+fn read(path: &Path) -> Value {
     let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let xml = match std::fs::read_to_string(path) {
-        Ok(x) => x,
-        Err(e) => return json!({ "ok": false, "error": format!("Couldn't read {}: {e}", path.display()) }),
-    };
-    let pob = app.state::<Pob>();
-    match tauri::async_runtime::block_on(call_sidecar(&pob, "loadXml".into(), json!({ "xml": xml, "name": name }))) {
-        Ok(summary) => json!({ "ok": true, "name": name, "summary": summary }),
-        Err(e) => json!({ "ok": false, "error": format!("Couldn't load '{name}': {e}") }),
+    match std::fs::read_to_string(path) {
+        Ok(xml) => json!({ "ok": true, "name": name, "xml": xml }),
+        Err(e) => json!({ "ok": false, "error": format!("Couldn't read {}: {e}", path.display()) }),
     }
 }
 

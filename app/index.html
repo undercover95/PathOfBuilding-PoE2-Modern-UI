@@ -9,18 +9,9 @@
   </head>
   <body>
     <header>
-      <div class="identity">
-        <select id="class" aria-label="Class"></select>
-        <select id="ascendancy" aria-label="Ascendancy"></select>
-        <label class="level">Level <input id="level" type="number" min="1" max="100" /></label>
-        <span id="points" class="muted"></span>
-      </div>
+      <nav id="builds" class="builds" aria-label="Builds"></nav>
       <div class="actions">
-        <button id="import-open">Import character</button>
-        <button id="new-build">New</button>
-        <label class="button">Open .xml<input id="open-file" type="file" accept=".xml" hidden /></label>
-        <button id="export">Copy XML</button>
-        <button id="open-pob" title="Start the official Path of Building">Open PoB</button>
+        <button id="open-pob" title="Start Path of Building">Open standard PoB</button>
         <label class="ui-scale" title="Size of all text and controls">Text size
           <select id="ui-scale">
             <option value="0.9">90%</option>
@@ -33,7 +24,16 @@
       </div>
     </header>
 
-    <div id="status" role="status">Starting calculation engine…</div>
+    <div id="build-bar" class="build-bar" hidden>
+      <input id="build-name" aria-label="Build name" title="Build name (click to rename)" maxlength="60" />
+      <strong id="class-name"></strong>
+      <select id="ascendancy" aria-label="Ascendancy"></select>
+      <label class="level">Level <input id="level" type="number" min="1" max="100" /></label>
+      <span id="points" class="muted"></span>
+      <span id="league" class="muted" title="League at the last import from your account"></span>
+      <span class="spacer"></span>
+      <button id="export">Export to XML file</button>
+    </div>
 
     <dialog id="import-dialog" aria-labelledby="import-title">
       <header class="dialog-head">
@@ -42,8 +42,8 @@
       </header>
       <section id="import-pob" aria-label="Import through Path of Building">
         <ol class="steps">
-          <li>Click <strong>Open Path of Building</strong>. The official app starts.</li>
-          <li>In its <strong>Import/Export Build</strong> tab, sign in to pathofexile.com (first time only), pick your character and import it.</li>
+          <li>Click <strong>Open Path of Building</strong>. It starts.</li>
+          <li>In its <strong>Import/Export Build</strong> tab, sign in to pathofexile.com (first time only), pick your character and import it. Keep <strong>Delete skills</strong> and <strong>Delete equipment</strong> ticked, or another character's get mixed in.</li>
           <li>Save the build (<kbd>Ctrl</kbd>+<kbd>S</kbd>). It loads here automatically.</li>
         </ol>
         <button id="import-pob-open" class="primary">Open Path of Building</button>
@@ -52,11 +52,19 @@
       <footer class="muted small">This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</footer>
     </dialog>
 
-    <main>
+    <section id="start" class="start" aria-label="Start a build" hidden>
+      <h2>Start a build</h2>
+      <button id="start-new" class="start-choice"><strong>New character</strong><span class="muted small">Begin from an empty tree</span></button>
+      <div id="start-classes" class="start-classes" role="group" aria-label="Choose a class" hidden></div>
+      <button id="start-pob" class="start-choice"><strong>Import existing character from PoB</strong><span class="muted small">Sign in and import in Path of Building</span></button>
+      <label class="button start-choice"><strong>Import existing character from XML file</strong><span class="muted small">A build file from PoB, Maxroll or another site</span><input id="open-file" type="file" accept=".xml" hidden /></label>
+    </section>
+
+    <main hidden>
       <aside aria-label="Character">
         <h2>Character</h2>
         <div id="character" class="character"></div>
-        <ul id="warnings"></ul>
+        <section id="warnings" aria-label="Problems with this build" hidden></section>
       </aside>
 
       <div class="content">
@@ -85,5 +93,8 @@
         </section>
       </div>
     </main>
+
+    <div id="status" role="status">Starting calculation engine…</div>
+    <div id="toast" class="toast" role="status" hidden></div>
   </body>
 </html>

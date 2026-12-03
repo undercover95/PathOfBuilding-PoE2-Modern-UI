@@ -257,6 +257,14 @@ export class ItemsView {
       .catch(() => { }); // call() already shows the error in the status bar
   }
 
+  /** Close the sheet before another build is shown; false if the user keeps their unsaved edits. */
+  leave() {
+    if (this.open) this.close();
+    if (this.open) return false;
+    this.slot = this.itemId = undefined;
+    return true;
+  }
+
   private close() {
     const dirty = this.editing && this.editing.lines.join(String.fromCharCode(10)) !== this.editing.saved;
     if (dirty && !confirm("Discard your unsaved item edits?")) return;

@@ -150,12 +150,51 @@ fn load_current_build(app: tauri::AppHandle) -> Result<Option<String>, String> {
     }
 }
 
+/// All build tabs as JSON; None before the first save (then the UI picks up current-build.xml).
 #[tauri::command]
-fn save_current_build(app: tauri::AppHandle, xml: String) -> Result<(), String> {
-    if !xml.contains("<PathOfBuilding") {
-        return Err("refusing to save: not PoB build XML".into());
+fn load_builds(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    let path = data_file(&app, "builds.json")?;
+    match std::fs::read_to_string(&path) {
+        Ok(json) => Ok(Some(json)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("can't read {}: {e}", path.display())),
     }
-    write_atomic(&current_build_path(&app)?, &xml)
+}
+
+#[tauri::command]
+fn save_builds(app: tauri::AppHandle, json: String) -> Result<(), String> {
+    let value: Value = serde_json::from_str(&json).map_err(|e| format!("refusing to save: {e}"))?;
+    if !value["builds"].is_array() {
+        return Err("refusing to save: no build list".into());
+    }
+    write_atomic(&data_file(&app, "builds.json")?, &json)
+}
+
+/// Write the build into `dir` as "<name>.xml", never over an existing file.
+fn write_new_xml(dir: &std::path::Path, name: &str, xml: &str) -> std::io::Result<PathBuf> {
+    // characters Windows refuses in file names
+    let clean: String = name.chars().map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { '_' } else { c }).collect();
+    let clean = clean.trim().trim_end_matches('.');
+    let stem = if clean.is_empty() { "build" } else { clean };
+    std::fs::create_dir_all(dir)?;
+    for n in 1.. {
+        let path = dir.join(if n == 1 { format!("{stem}.xml") } else { format!("{stem} ({n}).xml") });
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut file) => return file.write_all(xml.as_bytes()).map(|_| path),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    unreachable!()
+}
+
+/// "Download" a build into the Downloads folder. Done here rather than by the webview so the UI gets the
+/// file's path and can show it.
+#[tauri::command]
+fn export_xml(app: tauri::AppHandle, name: String, xml: String) -> Result<String, String> {
+    use tauri::Manager;
+    let dir = app.path().download_dir().map_err(|e| format!("can't find your Downloads folder: {e}"))?;
+    write_new_xml(&dir, &name, &xml).map(|p| p.display().to_string()).map_err(|e| e.to_string())
 }
 
 /// Forward one command from the UI to the PoB bridge.
@@ -173,7 +212,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             pob,
             load_current_build,
-            save_current_build,
+            load_builds,
+            save_builds,
+            export_xml,
             load_settings,
             save_setting,
             pob_desktop::pob_desktop_status,
@@ -182,4 +223,22 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn export_cleans_the_name_and_never_overwrites() {
+        let dir = std::env::temp_dir().join(format!("pobm-export-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let first = write_new_xml(&dir, "Monk build #1: a/b", "one").unwrap();
+        let second = write_new_xml(&dir, "Monk build #1: a/b", "two").unwrap();
+        assert_eq!(first, dir.join("Monk build #1_ a_b.xml"));
+        assert_eq!(second, dir.join("Monk build #1_ a_b (2).xml"));
+        assert_eq!(std::fs::read_to_string(first).unwrap(), "one");
+        assert_eq!(write_new_xml(&dir, "  ", "x").unwrap(), dir.join("build.xml"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

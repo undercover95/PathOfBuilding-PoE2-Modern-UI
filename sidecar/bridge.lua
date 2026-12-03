@@ -34,6 +34,10 @@ local function recalc()
 	for _, group in ipairs(build.skillsTab.socketGroupList) do
 		group.includeInFullDPS = true
 	end
+	-- PoB counts gem groups only while its Skills tab is drawn, which never happens here: without this
+	-- the "too many gem groups" warning is missing or left over from another build.
+	build.skillsTab:UpdateGlobalGemCountAssignments()
+	build.buildFlag = true
 	runCallback("OnFrame")
 end
 
@@ -320,6 +324,7 @@ local function summary()
 			used = used,
 			ascUsed = ascUsed,
 		},
+		league = build.importTab.lastLeague, -- as of the last account import; nil otherwise
 		className = build.spec.curClassName,
 		ascendClassName = build.spec.curAscendClassName,
 		level = build.characterLevel,
@@ -342,8 +347,26 @@ function handlers.ping() return "pong" end
 
 function handlers.summary() return summary() end
 
-function handlers.newBuild()
+-- Classes a new character can be (those of the newest tree).
+function handlers.classNames()
+	local names = { }
+	for _, class in pairs(main:LoadTree(latestTreeVersion).classes) do table.insert(names, class.name) end
+	table.sort(names)
+	return names
+end
+
+function handlers.newBuild(args)
 	newBuild()
+	if args and args.className then
+		local classId
+		for id, class in pairs(build.spec.tree.classes) do
+			if class.name == args.className then classId = id end
+		end
+		assert(classId, "unknown class")
+		build.spec:SelectClass(classId)
+		build.spec:AddUndoState()
+	end
+	recalc()
 	return summary()
 end
 
@@ -393,7 +416,17 @@ end
 
 function handlers.loadXml(args)
 	assert(type(args.xml) == "string" and args.xml:find("<PathOfBuilding"), "args.xml must be PoB build XML")
+	-- Files come from anywhere. PoB only pops up a message on one it can't read, which headless never shows,
+	-- so check first: otherwise a blank build would pass as the imported one.
+	local parsed = common.xml.ParseXML(args.xml)
+	assert(parsed and parsed[1] and parsed[1].elem == "PathOfBuilding2", "this file is not a readable Path of Exile 2 build")
 	loadBuildFromXML(args.xml, args.name)
+	if not build.targetVersion then
+		-- no or old version tag: PoB stops at a "convert this build?" popup, so answer it
+		main:SetMode("BUILD", false, args.name or "", args.xml, true)
+		runCallback("OnFrame")
+		main:ClosePopup()
+	end
 	local removed = removeDuplicateSkillGroups()
 	recalc() -- the loaded file may not mark any skill for Full DPS
 	local s = summary()
@@ -1014,16 +1047,7 @@ function handlers.toggleNode(args)
 	return summary()
 end
 
--- Same calls as the class/ascendancy dropdowns in Build.lua (the "Continue" branch: unconnected nodes are reset).
-function handlers.setClass(args)
-	assert(build.spec.tree.classes[args.classId], "unknown class")
-	build.spec:SelectClass(args.classId)
-	build.spec:AddUndoState()
-	build.buildFlag = true
-	recalc()
-	return summary()
-end
-
+-- Same calls as the ascendancy dropdown in Build.lua.
 function handlers.setAscendancy(args)
 	assert(build.spec.curClass.classes[args.ascendClassId] or args.ascendClassId == 0, "unknown ascendancy for this class")
 	build.spec:SelectAscendClass(args.ascendClassId)

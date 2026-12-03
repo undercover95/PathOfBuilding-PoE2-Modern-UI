@@ -4,12 +4,16 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { TreeView, type TreeData, type TreeState } from "./tree";
 import { colored, stripCodes } from "./pobtext";
 import { h, keepOpenOnHover, wheelScrolls } from "./dom";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { SkillsView, type SkillGroup, type MainSkill, type StatRow } from "./skills";
 import { ItemsView, type Equipment } from "./items";
+import { Builds } from "./builds";
+import { renderWarnings } from "./warnings";
 
 type Summary = {
   tree: TreeState;
   className: string;
+  league?: string;
   ascendClassName: string;
   level: number;
   character: StatRow[];
@@ -32,8 +36,21 @@ let treeView: TreeView;
 let skillsView: SkillsView;
 let itemsView: ItemsView;
 let treeData: TreeData | undefined;
+let treeFiles: Record<string, string> = {}; // art name -> file in /tree-art/<version>/
+
+/** The portrait PoB draws in the middle of the tree, for the build tabs. */
+function classArtUrl(className?: string, ascendClassName?: string) {
+  const cls = treeData?.classes.find((c) => c.name === className);
+  const art = cls && treeData!.art.classes[String(cls.id)];
+  if (!art) return;
+  const asc = cls.ascendancies.find((a) => a.name === ascendClassName);
+  const file = treeFiles[(asc && art.ascImages[String(asc.id)]) || art.image];
+  return file && `/tree-art/${treeData!.version}/${file}`;
+}
 let treeVersion: string | undefined;
 let current: Summary | undefined;
+let builds: Builds;
+let toastTimer = 0;
 
 function option(value: number, label: string, selected: boolean) {
   const o = new Option(label, String(value));
@@ -44,7 +61,6 @@ function option(value: number, label: string, selected: boolean) {
 function renderClassSelects() {
   if (!treeData || !current) return;
   const t = current.tree;
-  $("class").replaceChildren(...treeData.classes.map((c) => option(c.id, c.name, c.id === t.classId)));
   const cls = treeData.classes.find((c) => c.id === t.classId);
   $("ascendancy").replaceChildren(...(cls?.ascendancies ?? []).map((a) => option(a.id, a.name, a.id === t.ascendClassId)));
 }
@@ -213,54 +229,31 @@ function renderTreeStats(rows: StatRow[]) {
   );
 }
 
-// ---- The current build survives restarts: saved (debounced) after every change, restored on start.
-let restored = false; // no saving until the saved build has been loaded, so startup can't overwrite it
-let saveTimer = 0;
-
-function scheduleSave() {
-  if (!restored) return;
-  clearTimeout(saveTimer);
-  saveTimer = window.setTimeout(() => {
-    call("exportXml", undefined, true)
-      .then((xml) => invoke("save_current_build", { xml }))
-      .catch((e) => console.warn("autosave failed:", e));
-  }, 1000);
-}
-
-async function restoreBuild() {
-  const saved = await invoke<string | null>("load_current_build").catch(() => null);
-  try {
-    if (saved) await call("loadXml", { xml: saved, name: "" });
-    else await call("summary");
-  } catch {
-    await call("summary").catch(() => { }); // a damaged save shouldn't block the app; start empty
-  }
-  restored = true;
-}
-
 function render(s: Summary) {
   current = s;
-  scheduleSave();
+  builds.changed(s);
   $<HTMLInputElement>("level").value = String(s.level);
   $("points").textContent = `${s.tree.used} passives · ${s.tree.ascUsed} ascendancy`;
   if (s.tree.version !== treeVersion) {
     // first load, or a build on another tree version was opened
     treeVersion = s.tree.version;
-    call("tree").then((t) => {
+    call("tree").then(async (t) => {
       treeData = t as TreeData;
+      treeFiles = await fetch(`/tree-art/${treeData.version}/manifest.json`).then((r) => r.json()).catch(() => ({}));
+      builds.draw();
       treeView.setData(treeData);
       renderClassSelects();
     }).catch(() => { });
   }
   renderClassSelects();
+  $("class-name").textContent = s.className;
+  $("league").textContent = s.league ? `League: ${s.league}` : "";
   treeView.setState(s.tree);
 
   renderCharacter(s.character);
   renderTreeStats(s.treeStats);
 
-  $("warnings").replaceChildren(
-    ...s.warnings.map((w) => Object.assign(document.createElement("li"), { textContent: w })),
-  );
+  renderWarnings($("warnings"), s.warnings);
 
   skillsView.render(s.skills, s.mainSkill, s.mainSkillStats, s.minionStats);
   itemsView.render(s.equipment);
@@ -306,7 +299,23 @@ function call(cmd: string, args?: Record<string, unknown>, quiet = false): Promi
   return p;
 }
 
-/** Import dialog: Rust launches the official Path of Building and watches its Builds folder (pob_desktop.rs). */
+function showError(message: string) {
+  statusEl.textContent = message;
+  statusEl.classList.add("error");
+}
+
+function showDownloaded(path: string) {
+  const toast = $("toast");
+  toast.replaceChildren(
+    h("span", {}, `✓ Downloaded ${path.split(/[\\/]/).pop()}`),
+    h("button", { type: "button", textContent: "Show in folder", onclick: () => void revealItemInDir(path).catch((e) => showError(`Couldn't open the folder: ${e}`)) }),
+  );
+  toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => (toast.hidden = true), 10_000);
+}
+
+/** Import dialog: Rust launches Path of Building and watches its Builds folder (pob_desktop.rs). */
 function setupImport() {
   const dialog = $<HTMLDialogElement>("import-dialog");
   const pobMessage = (text: string, error = false) => {
@@ -318,7 +327,7 @@ function setupImport() {
   async function refreshPob() {
     const s = await invoke<{ exe?: string; buildsDir?: string }>("pob_desktop_status");
     $<HTMLButtonElement>("import-pob-open").disabled = !s.exe;
-    if (!s.exe) pobMessage("Official Path of Building 2 wasn't found. Install it, or set POB_EXE (see README).", true);
+    if (!s.exe) pobMessage("Path of Building wasn't found. Fetch the git submodule (see README).", true);
     else if (!pobWaiting) pobMessage(`Builds are picked up from ${s.buildsDir}`);
   }
 
@@ -332,24 +341,23 @@ function setupImport() {
     }
   };
 
-  type PobImport = { ok: boolean; name?: string; summary?: Summary; error?: string };
-  listen<PobImport>("pob-desktop-import", ({ payload }) => {
+  type PobImport = { ok: boolean; name?: string; xml?: string; error?: string };
+  const failed = (message: string) => {
+    pobMessage(message, true);
+    if (!dialog.open) showError(message);
+  };
+  listen<PobImport>("pob-desktop-import", async ({ payload }) => {
     pobWaiting = false;
-    if (payload.ok && payload.summary) {
-      render(payload.summary);
-      statusEl.textContent = `Imported “${payload.name}” from Path of Building` + (duplicatesNote(payload.summary) ? ` · ${duplicatesNote(payload.summary)}` : "");
-      statusEl.classList.remove("error");
-      dialog.close();
-    } else {
-      pobMessage(payload.error ?? "Import failed.", true);
-      if (!dialog.open) {
-        statusEl.textContent = payload.error ?? "Import failed.";
-        statusEl.classList.add("error");
-      }
-    }
+    if (!payload.ok || !payload.xml) return failed(payload.error ?? "Import failed.");
+    const result = await builds.start(payload.xml, payload.name);
+    if (result === null) return pobMessage("Not added. Re-import it, then click Open Path of Building again so the app picks up the new save.");
+    if (!result) return failed(`Couldn't load “${payload.name}”.`);
+    statusEl.textContent = `Imported “${payload.name}” from Path of Building` + (duplicatesNote(result) ? ` · ${duplicatesNote(result)}` : "");
+    statusEl.classList.remove("error");
+    dialog.close();
   });
 
-  $("import-open").onclick = () => {
+  $("start-pob").onclick = () => {
     dialog.showModal();
     refreshPob().catch((e) => pobMessage(String(e), true));
   };
@@ -393,20 +401,27 @@ window.addEventListener("DOMContentLoaded", () => {
     };
   }
 
-  $<HTMLSelectElement>("class").onchange = (e) => {
-    const classId = Number((e.target as HTMLSelectElement).value);
-    if (current && current.tree.used > 0 && !confirm("Changing class resets passives not connected to the new class start. Continue?")) {
-      renderClassSelects();
-      return;
-    }
-    call("setClass", { classId }).catch(() => { });
-  };
   $<HTMLSelectElement>("ascendancy").onchange = (e) =>
     call("setAscendancy", { ascendClassId: Number((e.target as HTMLSelectElement).value) }).catch(() => { });
 
-  restoreBuild();
+  // a tab that isn't started yet shows the start choices instead of the tree and skills
+  const show = (started: boolean) => {
+    $("start").hidden = started;
+    $("start-classes").hidden = true;
+    $("build-bar").hidden = !started;
+    document.querySelector("main")!.hidden = !started;
+    if (!started && !statusEl.classList.contains("error")) statusEl.textContent = "Ready";
+  };
+  builds = new Builds($("builds"), call, () => itemsView.leave(), show, showError, $<HTMLInputElement>("build-name"), classArtUrl);
+  builds.init();
 
-  $("new-build").onclick = () => call("newBuild").catch(() => { });
+  $("start-new").onclick = async () => {
+    const list = $("start-classes");
+    if (!list.hidden) return void (list.hidden = true);
+    const names = (await call("classNames").catch(() => [])) as string[];
+    list.replaceChildren(...names.map((name) => h("button", { type: "button", textContent: name, onclick: () => void builds.start(undefined, undefined, name) })));
+    list.hidden = !names.length;
+  };
   $("open-pob").onclick = () =>
     invoke("pob_desktop_run").catch((e) => {
       statusEl.textContent = String(e);
@@ -417,14 +432,17 @@ window.addEventListener("DOMContentLoaded", () => {
     const input = e.target as HTMLInputElement;
     const file = input.files?.[0];
     input.value = "";
-    if (file) call("loadXml", { xml: await file.text(), name: file.name.replace(/\.xml$/i, "") }).catch(() => { });
+    if (file) await builds.start(await file.text(), file.name.replace(/\.xml$/i, ""));
   };
 
   $("export").onclick = async () => {
     const xml = await call("exportXml").catch(() => null);
-    if (typeof xml === "string") {
-      await navigator.clipboard.writeText(xml);
-      statusEl.textContent = "Build XML copied to clipboard";
+    if (typeof xml !== "string") return;
+    try {
+      const path = await invoke<string>("export_xml", { name: $<HTMLInputElement>("build-name").value, xml });
+      showDownloaded(path);
+    } catch (e) {
+      showError(`Couldn't export the build: ${e}`);
     }
   };
 

@@ -19,7 +19,7 @@ PoB PoE2 source (vendor/PathOfBuilding-PoE2/src, untouched)
   - `luajit-src/` – LuaJIT at commit `2460b3ff`, the one PoB's CI uses.
   - `bin/` – `luajit.exe` + `lua51.dll` built from that source (not committed).
   - `smoke.jsonl` – sample requests for testing the bridge.
-- `sidecar/bridge.lua` – the JSON protocol. Commands: `ping`, `summary`, `newBuild`, `loadXml {xml,name}`, `exportXml`, `addItem {text}`, `addSkill {text}`, `setMainSkill {index}`, `setLevel {level}`, `tree` (static geometry), `toggleNode {id, attribute?}`, `setClass {classId}`, `setAscendancy {ascendClassId}`. Skills: `gems` (PoE2 gem catalogue), `addSkillGroup {gemId}`, `removeSkillGroup {group}`, `setSkillGroup {group, enabled?, set1?, set2?, label?}`, `addGem {group, gemId}`, `removeGem {group, gem}`, `setGem {group, gem, level?, quality?, enabled?}`, `setMainSkill {group, skill?}`, `setMainSkillOption {option, value}`, `skillDps` (each skill as if main). Items: `itemTooltip {id | text, slot?}` (PoB preview incl. stat impact; `text` previews unsaved edits), `itemText {id}`, `saveItem {id, text}`, `addItemVersion {text}`, `copyItem {id}`, `equipItem {slot, id?}`, `deleteItem {id}`, `affixOptions {id}` (stats the "add stat" list offers), `previewStats {slot, text | id}` (main skill stats with that item, build unchanged).
+- `sidecar/bridge.lua` – the JSON protocol. Commands: `ping`, `summary`, `newBuild {className?}`, `classNames`, `loadXml {xml,name}`, `exportXml`, `addItem {text}`, `addSkill {text}`, `setMainSkill {index}`, `setLevel {level}`, `tree` (static geometry), `toggleNode {id, attribute?}`, `setAscendancy {ascendClassId}`. Skills: `gems` (PoE2 gem catalogue), `addSkillGroup {gemId}`, `removeSkillGroup {group}`, `setSkillGroup {group, enabled?, set1?, set2?, label?}`, `addGem {group, gemId}`, `removeGem {group, gem}`, `setGem {group, gem, level?, quality?, enabled?}`, `setMainSkill {group, skill?}`, `setMainSkillOption {option, value}`, `skillDps` (each skill as if main). Items: `itemTooltip {id | text, slot?}` (PoB preview incl. stat impact; `text` previews unsaved edits), `itemText {id}`, `saveItem {id, text}`, `addItemVersion {text}`, `copyItem {id}`, `equipItem {slot, id?}`, `deleteItem {id}`, `affixOptions {id}` (stats the "add stat" list offers), `previewStats {slot, text | id}` (main skill stats with that item, build unchanged).
 - `app/src/items.ts` – Items (right half of the "Skills & items" tab): gear slots, item versions per slot, PoB preview with inline editing and live stat impact.
 - `app/src/skills.ts` – Skills (left half of the "Skills & items" tab: in-game style rows with support sockets, main skill options and stats).
 - `app/src/tree.ts` – canvas passive tree (drag to pan, wheel to zoom, click to allocate/deallocate; node positions come from PoB's own `PassiveTree` processing).
@@ -66,18 +66,18 @@ cd app && npm install && npm run tauri dev
 
 ## Your build is kept between sessions
 
-About a second after every change, the app saves the current build as PoB XML to `%APPDATA%\dev.pobmodern.app\current-build.xml`, and loads it again on the next start. That covers imported characters too. Use **New** to start over.
+About a second after every change, the app saves your build tabs (each as PoB XML) to `%APPDATA%\dev.pobmodern.app\builds.json`, and restores them on the next start. **+** in the top bar adds a build.
 
-## Character import (through official Path of Building)
+## Character import (through Path of Building)
 
-**Import character → Open Path of Building** starts the official PoB 2 (`app/src-tauri/src/pob_desktop.rs`). In PoB, sign in on its Import/Export Build tab (first time only), import your character, then save with Ctrl+S. The app watches PoB's `Documents\Path of Building (PoE2)\Builds` folder (subfolders too) and loads the saved build automatically.
+**+ → Import existing character from PoB → Open Path of Building** starts the PoB 2 copy in `vendor/` (`app/src-tauri/src/pob_desktop.rs`). In PoB, sign in on its Import/Export Build tab (first time only), import your character, then save with Ctrl+S. Run this way, PoB is in its "Dev Mode": builds, settings and your login stay in `vendor/PathOfBuilding-PoE2/src` (git-ignored). The app watches `src/Builds` there (subfolders too) and loads the saved build automatically.
 
 This app never reads PoB's settings or login token, so it can't skip opening PoB when you're already signed in there. Overrides:
 
 | Variable | Use |
 |---|---|
-| `POB_EXE` | PoB's .exe if not in `%APPDATA%\Path of Building Community (PoE2)` |
-| `POB_BUILDS_DIR` | Builds folder if you changed it inside PoB |
+| `POB_EXE` | Use another PoB .exe instead of the one in `vendor/` |
+| `POB_BUILDS_DIR` | Folder to watch, if that PoB saves builds elsewhere |
 
 ## Test the sidecar without the UI
 
