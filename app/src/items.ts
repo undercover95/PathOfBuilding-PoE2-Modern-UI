@@ -338,7 +338,7 @@ export class ItemsView {
           "div",
           { className: "paste-box" },
           h("div", { className: "paste-head" }, icon("clipboard"), h("strong", {}, "Evaluate an item"), h("span", { className: "spacer" }), tbtn("", "close", close, "ghost icon-only", "Close (Esc)")),
-          h("p", { className: "muted small" }, "Copy an item in game (hover, ", h("kbd", {}, "Ctrl"), " + ", h("kbd", {}, "C"), ") or with ", h("b", {}, "Copy Item"), " on a trade site listing, then paste here. You'll see what it changes before deciding to keep it."),
+          h("p", { className: "muted small" }, "In game, hover the item and press ", h("kbd", {}, "Ctrl"), " + ", h("kbd", {}, "C"), ". On the trade site, select the listing's text from the name to the last mod and copy it. Paste here to see what it changes, then add it if it's worth it."),
           text,
           result,
           status,
