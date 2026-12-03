@@ -56,6 +56,22 @@ function el(tag: string, className: string, ...children: (Node | string)[]) {
 }
 
 /** Hover text for the character sidebar: what each stat means, in plain words. */
+// Element glyphs for the resistance tiles (static, trusted markup), coloured by the tile's class.
+const RES_ICONS: Record<string, string> = {
+  fire: '<path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.5 1.5-4 2.5-5 .3 1.6 1 2.6 2 3 0-3 .5-5.5.5-8z"/>',
+  cold: '<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"/><path d="M9.5 4.5L12 7l2.5-2.5M9.5 19.5L12 17l2.5 2.5"/>',
+  lightning: '<path d="M13 3L5 14h6l-1 7 8-11h-6l1-7z"/>',
+  chaos: '<circle cx="12" cy="12" r="8"/><path d="M12 4a4 4 0 0 1 0 8 4 4 0 0 0 0 8"/><circle cx="12" cy="8" r="1"/><circle cx="12" cy="16" r="1"/>',
+};
+
+function resIcon(name: string) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.innerHTML = RES_ICONS[name] ?? "";
+  return svg;
+}
+
 const CHARACTER_HELP: Record<string, string> = {
   FullDPS: "Combined damage per second of every skill counted in Full DPS.",
   Life: "Your life. You die when it reaches 0.",
@@ -119,7 +135,7 @@ function renderCharacter(rows: StatRow[]) {
   const res = el("div", "char-res");
   for (const [key, cls, label] of [["FireResist", "fire", "Fire"], ["ColdResist", "cold", "Cold"], ["LightningResist", "lightning", "Lightning"], ["ChaosResist", "chaos", "Chaos"]]) {
     const over = stat(key)?.over;
-    const r = el("div", `res ${cls}`, el("span", "small", label), el("strong", "", value(key), over ? el("span", "over", colored(over)) : ""));
+    const r = el("div", `res ${cls}`, el("span", "small res-label", resIcon(cls), label), el("strong", "", value(key), over ? el("span", "over", colored(over)) : ""));
     r.title = CHARACTER_HELP[key];
     res.append(r);
   }

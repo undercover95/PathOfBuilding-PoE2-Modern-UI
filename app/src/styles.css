@@ -285,3 +285,9 @@ select { font: inherit; color: var(--text); background: var(--panel-2); border: 
 .paste-result[hidden], .paste-box textarea[hidden] { display: none; }
 .paste-result .item-card { width: 100%; }
 .tree-stats .stat { pointer-events: auto; cursor: help; }
+.res-label { display: inline-flex; align-items: center; gap: 5px; }
+.res-label svg { width: 14px; height: 14px; flex: none; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.res.fire .res-label svg { stroke: #ff7a4d; fill: rgba(255, 122, 77, .25); }
+.res.cold .res-label svg { stroke: #6fb4ff; }
+.res.lightning .res-label svg { stroke: #ffd34d; fill: rgba(255, 211, 77, .25); }
+.res.chaos .res-label svg { stroke: #d36fc0; }
