@@ -2,7 +2,8 @@
 // All edits go to bridge commands that drive PoB's own SkillsTab controls.
 // Gem icons come from /gem-icons (tools/gem-icons/fetch.mjs); hover text is PoB's own gem tooltip.
 
-import { colored, stripCodes } from "./pobtext";
+import { h } from "./dom";
+import { colored, stripCodes, tooltipNodes, type TipLine } from "./pobtext";
 
 export type Attr = "str" | "dex" | "int";
 
@@ -48,19 +49,6 @@ export type MainSkill = {
 type CatalogGem = { id: string; name: string; support: boolean; attr?: Attr; type?: string; tags?: string; maxLevel?: number; lineage?: boolean };
 type Call = (cmd: string, args?: Record<string, unknown>, quiet?: boolean) => Promise<unknown>;
 
-/** Tiny element builder: h("div", { className: "x" }, child, "text"). Text is always set as textContent. */
-function h<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  props: Partial<HTMLElementTagNameMap[K]> & { dataset?: Record<string, string> } = {},
-  ...children: (Node | string | null | undefined | false)[]
-): HTMLElementTagNameMap[K] {
-  const { dataset, ...rest } = props;
-  const el = Object.assign(document.createElement(tag), rest);
-  if (dataset) Object.assign(el.dataset, dataset);
-  for (const c of children) if (c) el.append(c);
-  return el;
-}
-
 const fmt = (n: number) => (n >= 100 ? Math.round(n).toLocaleString() : n.toFixed(1));
 
 /** Two-letter glyph for a gem tile/socket in place of game art: "Fire Attunement" -> "FA", "Pierce I" -> "PI". */
@@ -69,8 +57,6 @@ function glyph(name: string) {
   return (words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? "?").slice(0, 2)).toUpperCase();
 }
 
-/** One line of PoB's gem tooltip (bridge command gemTooltip). */
-type TipLine = { text?: string; title?: boolean; italic?: boolean; sep?: boolean };
 type Tip = { lines: TipLine[]; lineage?: boolean };
 
 /** Icons downloaded by tools/gem-icons/fetch.mjs, keyed by PoB gem id. Missing icons fall back to letters. */
@@ -110,9 +96,7 @@ class Caption {
     target.addEventListener("mouseleave", () => this.hide());
   }
   private lines(tip: Tip) {
-    return tip.lines.map((l) =>
-      l.sep ? h("hr") : h("div", { className: (l.title ? "tip-title" : "") + (l.italic ? " tip-italic" : "") }, colored(l.text ?? "")),
-    );
+    return tooltipNodes(tip.lines);
   }
   private show(target: HTMLElement, body: Node[], icon?: string, hint?: string, lineage?: boolean) {
     this.el.className = `tooltip skill-caption${lineage ? " lineage" : ""}`;

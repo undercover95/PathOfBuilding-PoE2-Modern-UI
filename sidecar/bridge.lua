@@ -169,11 +169,25 @@ end
 
 local function summary()
 
+	-- Equipment: the gear slots PoB currently shows (not tree jewel sockets), and every item in the
+	-- build with the slots it fits, so the UI can list versions of an item per slot.
+	local itemsTab = build.itemsTab
+	local slots = { }
+	for _, slot in ipairs(itemsTab.orderedSlots) do
+		if not slot.nodeId and slot:IsShown() then
+			table.insert(slots, { name = slot.slotName, label = slot.label, itemId = slot.selItemId ~= 0 and slot.selItemId or nil })
+		end
+	end
 	local items = { }
-	for _, slot in ipairs(build.itemsTab.orderedSlots) do
-		local item = build.itemsTab.items[slot.selItemId]
-		if item and not slot.inactive then
-			table.insert(items, { slot = slot.slotName, name = item.name, rarity = item.rarity })
+	for _, id in ipairs(itemsTab.itemOrderList) do
+		local item = itemsTab.items[id]
+		if item then
+			local fits, equipped = { }, { }
+			for _, slot in ipairs(slots) do
+				if itemsTab:IsItemValidForSlot(item, slot.name) then table.insert(fits, slot.name) end
+				if slot.itemId == id then table.insert(equipped, slot.name) end
+			end
+			table.insert(items, { id = id, name = item.name, base = item.baseName, rarity = item.rarity, fits = fits, equipped = equipped })
 		end
 	end
 
@@ -261,7 +275,7 @@ local function summary()
 		minionStats = pickMinionStats(),
 		treeStats = pickStats(TREE_STATS, player),
 		warnings = build.controls.warnings.lines,
-		items = items,
+		equipment = { slots = slots, items = items },
 		skills = skills,
 		mainSkill = mainSkill,
 		spirit = out.Spirit and { total = out.Spirit, unreserved = out.SpiritUnreserved } or nil,
@@ -294,7 +308,118 @@ function handlers.addItem(args)
 	assert(type(args.text) == "string" and args.text ~= "", "args.text must be item text")
 	build.itemsTab:CreateDisplayItemFromRaw(args.text, true)
 	assert(build.itemsTab.displayItem, "PoB could not parse that item")
-	build.itemsTab:AddDisplayItem()
+	build.itemsTab:AddDisplayItem() -- auto-equips into a free slot, as pasting into PoB does
+	recalc()
+	local s = summary()
+	s.addedItemId = build.itemsTab.itemOrderList[#build.itemsTab.itemOrderList]
+	return s
+end
+
+-- A PoB Tooltip's lines as data: { text (colour codes kept), title?, italic? } or { sep = true }.
+local function tooltipLines(tooltip)
+	local lines = { }
+	for _, line in ipairs(tooltip.lines) do
+		if line.text then
+			-- PoB indents header lines (also after a leading colour code) to make room for its icon
+			local text = line.text:gsub("^%s+", "")
+			text = text:gsub("^(%^x%x%x%x%x%x%x)%s+", "%1"):gsub("^(%^%d)%s+", "%1")
+			table.insert(lines, {
+				text = text,
+				title = (line.size or 0) >= 20 or nil,
+				italic = line.font == "FONTIN ITALIC" or nil,
+			})
+		elseif #lines > 0 and not lines[#lines].sep then
+			table.insert(lines, { sep = true })
+		end
+	end
+	return lines
+end
+
+-- ---- Items: same calls as PoB's Items tab (item text editor Save/Create, slot dropdown, delete).
+
+local function itemById(id)
+	local item = build.itemsTab.items[tonumber(id)]
+	assert(item, "no item " .. tostring(id))
+	return item
+end
+
+-- Parse item text the way PoB does; fails clearly instead of producing a broken item.
+local function parseItem(text)
+	assert(type(text) == "string" and text:find("%S"), "the item text is empty")
+	local ok, item = pcall(function() return new("Item"):Item(text) end)
+	assert(ok and item and item.base, "PoB can't read this item (check the rarity, name and base type lines)")
+	return item
+end
+
+-- Add item text as a new, unequipped item (as the editor's Create); returns the summary plus its id.
+local function addItemFromText(text)
+	parseItem(text)
+	local itemsTab = build.itemsTab
+	itemsTab:CreateDisplayItemFromRaw(text, true)
+	itemsTab:AddDisplayItem(true)
+	recalc()
+	local s = summary()
+	s.addedItemId = itemsTab.itemOrderList[#itemsTab.itemOrderList]
+	return s
+end
+
+function handlers.itemText(args)
+	return itemById(args.id):BuildRaw()
+end
+
+-- PoB's item tooltip, including its stat comparison. With `text` it previews unsaved edits: PoB's
+-- calculator puts that item into `slot` (repSlotName/repItem) and compares it with the current build.
+function handlers.itemTooltip(args)
+	local item = args.text and parseItem(args.text) or itemById(args.id)
+	local tooltip = new("Tooltip"):Tooltip()
+	build.itemsTab:AddItemTooltip(tooltip, item, args.slot and build.itemsTab.slots[args.slot] or nil)
+	local lines = { }
+	for _, line in ipairs(tooltipLines(tooltip)) do
+		-- drop PoB's keyboard hint ("Press Ctrl+D ... to disable stat differences"); it doesn't apply here
+		if not (line.text and line.text:find("Ctrl%+D")) then table.insert(lines, line) end
+	end
+	return { lines = lines, rarity = item.rarity }
+end
+
+-- Replace an item with edited text, keeping its id so the slots it's equipped in keep it.
+function handlers.saveItem(args)
+	local id = itemById(args.id).id
+	parseItem(args.text) -- validate first: a bad edit must not replace a working item
+	local itemsTab = build.itemsTab
+	itemsTab:CreateDisplayItemFromRaw(args.text)
+	itemsTab.displayItem.id = id
+	itemsTab:AddDisplayItem()
+	recalc()
+	return summary()
+end
+
+function handlers.addItemVersion(args)
+	return addItemFromText(args.text)
+end
+
+function handlers.copyItem(args)
+	return addItemFromText(itemById(args.id):BuildRaw())
+end
+
+-- Equip (or with no id, empty) a gear slot, as the slot's dropdown does.
+function handlers.equipItem(args)
+	local itemsTab = build.itemsTab
+	local slot = itemsTab.slots[args.slot]
+	assert(slot and not slot.nodeId, "no gear slot " .. tostring(args.slot))
+	local id = tonumber(args.id) or 0
+	if id ~= 0 then
+		assert(itemsTab:IsItemValidForSlot(itemById(id), args.slot), "that item doesn't fit " .. slot.label)
+	end
+	slot:SetSelItemId(id)
+	itemsTab:PopulateSlots()
+	itemsTab:AddUndoState()
+	build.buildFlag = true
+	recalc()
+	return summary()
+end
+
+function handlers.deleteItem(args)
+	build.itemsTab:DeleteItem(itemById(args.id))
 	recalc()
 	return summary()
 end
@@ -435,6 +560,7 @@ end
 -- (args.gemId) it shows the gem at max level, 0% quality, like the gem picker does.
 local gemTooltipModule = LoadModule("Classes/GemTooltip")
 
+
 function handlers.gemTooltip(args)
 	local gem
 	if args.group then
@@ -447,22 +573,7 @@ function handlers.gemTooltip(args)
 	end
 	local tooltip = new("Tooltip"):Tooltip()
 	gemTooltipModule.AddGemTooltip(tooltip, build, gem, { })
-	local lines = { }
-	for _, line in ipairs(tooltip.lines) do
-		if line.text then
-			-- PoB indents header lines (also after a leading colour code) to make room for its icon
-			local text = line.text:gsub("^%s+", "")
-			text = text:gsub("^(%^x%x%x%x%x%x%x)%s+", "%1"):gsub("^(%^%d)%s+", "%1")
-			table.insert(lines, {
-				text = text,
-				title = (line.size or 0) >= 20 or nil,
-				italic = line.font == "FONTIN ITALIC" or nil,
-			})
-		elseif #lines > 0 and not lines[#lines].sep then
-			table.insert(lines, { sep = true })
-		end
-	end
-	return { lines = lines, lineage = gem.gemData.grantedEffect.isLineage or nil }
+	return { lines = tooltipLines(tooltip), lineage = gem.gemData.grantedEffect.isLineage or nil }
 end
 
 -- Main skill: which group and which of its active skills, as the sidebar's first two dropdowns do.

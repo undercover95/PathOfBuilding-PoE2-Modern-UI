@@ -1,0 +1,400 @@
+// Items tab: gear slots, the versions of items that fit the selected slot, and PoB's item preview
+// with inline editing. Every preview is PoB's own item tooltip (bridge itemTooltip), including its
+// stat comparison, so unsaved edits show their impact on the build before saving.
+
+import { h } from "./dom";
+import { tooltipNodes, type TipLine } from "./pobtext";
+
+export type EquipSlot = { name: string; label: string; itemId?: number };
+export type Item = { id: number; name: string; base?: string; rarity: string; fits: string[]; equipped: string[] };
+export type Equipment = { slots: EquipSlot[]; items: Item[] };
+type Call = (cmd: string, args?: Record<string, unknown>, quiet?: boolean) => Promise<unknown>;
+type Preview = { lines: TipLine[]; rarity: string };
+type WithAdded = { addedItemId?: number };
+
+const RARITY: Record<string, string> = { NORMAL: "normal", MAGIC: "magic", RARE: "rare", UNIQUE: "unique", RELIC: "unique" };
+
+// In-game inventory layout on an 8×6 grid: "row-start / col-start / row-end / col-end".
+// Big tiles show the item's name; 1×1 tiles (rings, amulet) show initials (full name on hover).
+// oneLine: tiles only one unit high (the belt) show just the name; the base is in the hover card.
+const INVENTORY_GRID: Record<string, { place: string; big: boolean; oneLine?: boolean }> = {
+  "Weapon 1": { place: "1 / 1 / 5 / 3", big: true },
+  Helmet: { place: "1 / 4 / 3 / 6", big: true },
+  Amulet: { place: "2 / 6 / 3 / 7", big: false },
+  "Weapon 2": { place: "1 / 7 / 5 / 9", big: true },
+  "Ring 1": { place: "4 / 3 / 5 / 4", big: false },
+  "Body Armour": { place: "3 / 4 / 6 / 6", big: true },
+  "Ring 2": { place: "4 / 6 / 5 / 7", big: false },
+  Gloves: { place: "5 / 1 / 7 / 3", big: true },
+  Belt: { place: "6 / 4 / 7 / 6", big: true, oneLine: true },
+  Boots: { place: "5 / 7 / 7 / 9", big: true },
+};
+// left-to-right order of the row under the inventory, as in game: life flask, the charms, mana flask
+const BELT_ROW = ["Flask 1", "Charm 1", "Charm 2", "Charm 3", "Flask 2"];
+// PoB only allows life flasks in Flask 1 and mana flasks in Flask 2 (ItemsTab:IsItemValidForSlot)
+const SLOT_LABEL: Record<string, string> = { "Flask 1": "Life flask", "Flask 2": "Mana flask" };
+
+/** PoB names rares/uniques "Name, Base"; the tile shows the name part (base separately). */
+const shortName = (item: Item) => (item.base && item.name.endsWith(`, ${item.base}`) ? item.name.slice(0, -item.base.length - 2) : item.name);
+const glyph = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0])
+    .join("")
+    .toUpperCase();
+const errorText = (e: unknown) => String(e).replace(/^.*?bridge\.lua:\d+: /, "").split("\n")[0];
+
+/**
+ * ↑/↓ on a number in an item line changes it by 1 (Shift: 10), keeping a leading "+".
+ * Returns the new line and caret position, or undefined when the caret isn't on a number.
+ */
+export function nudgeNumber(line: string, caret: number, delta: number): { line: string; caret: number } | undefined {
+  for (const m of line.matchAll(/[+-]?\d+(\.\d+)?/g)) {
+    const start = m.index!, end = start + m[0].length;
+    if (caret < start || caret > end) continue;
+    const decimals = m[1] ? m[1].length - 1 : 0;
+    const value = Number(m[0]) + delta;
+    const text = (m[0].startsWith("+") && value >= 0 ? "+" : "") + value.toFixed(decimals);
+    return { line: line.slice(0, start) + text + line.slice(end), caret: start + text.length };
+  }
+}
+
+export class ItemsView {
+  private eq: Equipment = { slots: [], items: [] };
+  private slot?: string;
+  private itemId?: number;
+  private editing?: { id: number; lines: string[] };
+  private previewSeq = 0;
+  private previewTimer = 0;
+  private pasting = false;
+  // view mode: PoB's item card floats beside the hovered tile/chip; cached until the build changes
+  private hoverCard = h("div", { className: "item-card hover-card", hidden: true, role: "tooltip" });
+  private hoverTarget?: HTMLElement;
+  private hoverCache = new Map<string, Promise<Preview>>();
+
+  constructor(private root: HTMLElement, private call: Call) {
+    document.body.append(this.hoverCard);
+  }
+
+  /** Show PoB's preview of `id` (compared in `slot`) beside `target` while the pointer is on it. */
+  private attachHover(target: HTMLElement, id: number | undefined, slot: string | undefined) {
+    if (!id) return;
+    target.addEventListener("mouseenter", () => {
+      this.hoverTarget = target;
+      const key = `${id}|${slot ?? ""}`;
+      let p = this.hoverCache.get(key);
+      if (!p) {
+        p = this.call("itemTooltip", { id, slot }, true) as Promise<Preview>;
+        p.catch(() => this.hoverCache.delete(key));
+        this.hoverCache.set(key, p);
+      }
+      p.then((preview) => {
+        if (this.hoverTarget !== target) return; // pointer already moved on
+        this.hoverCard.className = `item-card hover-card ${RARITY[preview.rarity] ?? ""}`;
+        this.hoverCard.replaceChildren(...tooltipNodes(preview.lines));
+        this.hoverCard.hidden = false;
+        // right of the element, or left of it when there's no room; kept inside the window
+        const r = target.getBoundingClientRect();
+        const w = this.hoverCard.offsetWidth, ht = this.hoverCard.offsetHeight;
+        const left = r.right + 10 + w <= window.innerWidth ? r.right + 10 : Math.max(8, r.left - w - 10);
+        this.hoverCard.style.left = `${left}px`;
+        this.hoverCard.style.top = `${Math.max(8, Math.min(r.top, window.innerHeight - ht - 8))}px`;
+      }).catch(() => {});
+    });
+    target.addEventListener("mouseleave", () => this.hideHover());
+  }
+
+  private hideHover() {
+    this.hoverTarget = undefined;
+    this.hoverCard.hidden = true;
+  }
+
+  render(eq: Equipment) {
+    this.eq = eq;
+    this.hoverCache.clear(); // stats may have changed
+    // keep the selection when it still makes sense, else fall back to the slot's equipped item
+    if (!eq.slots.some((s) => s.name === this.slot)) this.slot = (eq.slots.find((s) => s.itemId) ?? eq.slots[0])?.name;
+    const fitting = this.fitting();
+    if (!fitting.some((i) => i.id === this.itemId)) this.itemId = this.slotInfo()?.itemId ?? fitting[0]?.id;
+    if (this.editing && !eq.items.some((i) => i.id === this.editing!.id)) this.editing = undefined;
+    this.draw();
+  }
+
+  private slotInfo() {
+    return this.eq.slots.find((s) => s.name === this.slot);
+  }
+
+  private fitting() {
+    return this.slot ? this.versionsFor(this.slot) : [];
+  }
+
+  /** A slot's versions: items that fit it and are equipped there or nowhere (not e.g. Weapon 2's item under Weapon 1). */
+  private versionsFor(slot: string) {
+    return this.eq.items.filter((i) => i.fits.includes(slot) && (i.equipped.length === 0 || i.equipped.includes(slot)));
+  }
+
+  private select(slot: string | undefined, itemId: number | undefined): void {
+    if (this.editing && itemId !== this.editing.id && !confirm("Discard your unsaved item edits?")) return;
+    if (itemId !== this.editing?.id) this.editing = undefined;
+    this.slot = slot;
+    this.itemId = itemId;
+    this.draw();
+  }
+
+  /** Run an engine command; on success select the item it added (if any). */
+  private run(cmd: string, args: Record<string, unknown>, selectAdded = false) {
+    return this.call(cmd, args)
+      .then((r) => {
+        const added = (r as WithAdded | undefined)?.addedItemId;
+        if (selectAdded && added) {
+          const item = this.eq.items.find((i) => i.id === added);
+          this.slot = item?.equipped[0] ?? (item && this.slot && item.fits.includes(this.slot) ? this.slot : item?.fits[0]) ?? this.slot;
+          this.itemId = added;
+          this.draw();
+        }
+        return r;
+      })
+      .catch(() => {}); // call() already shows the error in the status bar
+  }
+
+  private draw() {
+    this.hideHover(); // the hovered element is about to be replaced
+    this.root.replaceChildren(this.inventory(), h("section", { className: "item-detail" }, this.versionsColumn(), this.previewColumn()));
+  }
+
+  /** Gear laid out like the in-game inventory; flasks and charms in a row below, other slots after. */
+  private inventory() {
+    const doll = h("div", { className: "doll" });
+    const belt = h("div", { className: "doll-row" });
+    const other = h("div", { className: "doll-row" });
+    for (const s of this.eq.slots) {
+      const area = INVENTORY_GRID[s.name];
+      const tile = this.tile(s, !!area && area.big, !!area?.oneLine);
+      if (area) {
+        tile.style.gridArea = area.place;
+        doll.append(tile);
+      } else if (BELT_ROW.includes(s.name)) {
+        if (s.name.startsWith("Flask")) tile.classList.add("tall");
+        tile.style.order = String(BELT_ROW.indexOf(s.name)); // PoB lists charms before flasks
+        belt.append(tile);
+      } else {
+        other.append(tile);
+      }
+    }
+    return h(
+      "section",
+      { className: "inventory", ariaLabel: "Equipment" },
+      doll,
+      belt.childElementCount ? belt : null,
+      other.childElementCount ? h("div", { className: "doll-other" }, h("span", { className: "muted small" }, "Other slots"), other) : null,
+    );
+  }
+
+  private tile(s: EquipSlot, big: boolean, oneLine = false) {
+    const item = this.eq.items.find((i) => i.id === s.itemId);
+    const name = item ? shortName(item) : "";
+    const title = `${s.label}: ${item ? item.name : "empty"}`;
+    const tile = h(
+      "button",
+      {
+        type: "button",
+        className: `gear-tile ${item ? RARITY[item.rarity] ?? "" : "empty"}${s.name === this.slot ? " on" : ""}`,
+        title: item ? "" : title, // filled tiles show PoB's item card on hover instead
+        ariaLabel: title,
+        ariaPressed: String(s.name === this.slot),
+        onclick: () => this.select(s.name, s.itemId ?? this.versionsFor(s.name)[0]?.id),
+      },
+      !item
+        ? h("span", { className: "tile-label" }, SLOT_LABEL[s.name] ?? s.label)
+        : oneLine
+          ? h("span", { className: "tile-name one-line" }, name)
+        : big
+          ? h("span", { className: "tile-name" }, name, item.base && item.base !== name ? h("span", { className: "tile-base" }, item.base) : null)
+          : h("span", { className: "tile-glyph" }, glyph(name)),
+    );
+    this.attachHover(tile, item?.id, s.name);
+    return tile;
+  }
+
+  private versionsColumn() {
+    const slot = this.slotInfo();
+    const col = h("div", { className: "versions", role: "group", ariaLabel: "Items for this slot" }, h("h3", {}, slot ? slot.label : "Items"));
+    // number versions that share a name, so copies are told apart
+    const seen = new Map<string, number>();
+    for (const item of this.fitting()) {
+      const n = (seen.get(item.name) ?? 0) + 1;
+      seen.set(item.name, n);
+      const here = item.equipped.includes(this.slot!);
+      const state = here ? "Equipped" : "Not equipped";
+      const chip = h(
+        "button",
+        { type: "button", className: `version-btn${item.id === this.itemId ? " on" : ""}${here ? " equipped" : ""}`, onclick: () => this.select(this.slot, item.id) },
+        h("span", { className: RARITY[item.rarity] ?? "" }, item.name, n > 1 ? h("span", { className: "muted" }, ` · v${n}`) : null),
+        h("span", { className: "muted small" }, state),
+      );
+      this.attachHover(chip, item.id, this.slot);
+      col.append(chip);
+    }
+    if (!this.fitting().length) col.append(h("p", { className: "muted small" }, "No items for this slot yet."));
+
+    if (this.pasting) {
+      const text = h("textarea", { rows: 8, placeholder: "Paste an item copied from the game (Ctrl+C on the item in game)", ariaLabel: "Item text" });
+      const add = h("button", { type: "button", className: "primary", textContent: "Add item" });
+      add.onclick = () => {
+        if (!text.value.trim()) return;
+        this.pasting = false;
+        this.run("addItem", { text: text.value }, true);
+      };
+      const cancel = h("button", { type: "button", textContent: "Cancel", onclick: () => ((this.pasting = false), this.draw()) });
+      col.append(h("div", { className: "paste-box" }, text, h("div", { className: "item-actions" }, cancel, add)));
+      queueMicrotask(() => text.focus());
+    } else {
+      col.append(h("button", { type: "button", className: "add-item-btn", textContent: "+ Paste item from game", onclick: () => ((this.pasting = true), this.draw()) }));
+    }
+    return col;
+  }
+
+  private previewColumn() {
+    const col = h("div", { className: "item-panel", ariaLabel: "Item preview" });
+    const item = this.eq.items.find((i) => i.id === this.itemId);
+    if (!item) {
+      col.append(h("p", { className: "muted" }, "Select an item to preview it."));
+      return col;
+    }
+    const card = h("div", { className: `item-card ${RARITY[item.rarity] ?? ""}` }, h("p", { className: "muted small" }, "Loading preview…"));
+    const status = h("p", { className: "item-status small", role: "status" });
+    const btn = (label: string, onclick: () => void, extra = "") => h("button", { type: "button", textContent: label, className: extra, onclick });
+
+    if (this.editing?.id === item.id) {
+      const editing = this.editing;
+      const editor = h("div", { className: "item-editor", role: "group", ariaLabel: "Item text" });
+      const changed = () => this.schedulePreview(card, status, item.id, editing.lines.join("\n"));
+      const drawLines = (focus?: number, caret?: number) => {
+        editor.replaceChildren(
+          ...editing.lines.map((text, i) => {
+            const input = h("input", { type: "text", value: text, className: "item-line", ariaLabel: `Line ${i + 1}`, spellcheck: false });
+            input.oninput = () => ((editing.lines[i] = input.value), changed());
+            input.onkeydown = (e) => {
+              if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+                const r = nudgeNumber(input.value, input.selectionStart ?? 0, (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 10 : 1));
+                if (!r) return;
+                e.preventDefault();
+                input.value = editing.lines[i] = r.line;
+                input.setSelectionRange(r.caret, r.caret);
+                changed();
+              } else if (e.key === "Enter") {
+                e.preventDefault();
+                editing.lines.splice(i + 1, 0, "");
+                drawLines(i + 1, 0);
+              } else if (e.key === "Backspace" && input.value === "" && editing.lines.length > 1) {
+                e.preventDefault();
+                editing.lines.splice(i, 1);
+                drawLines(Math.max(0, i - 1));
+                changed();
+              }
+            };
+            return input;
+          }),
+          h("button", { type: "button", className: "add-line", textContent: "+ Add line", onclick: () => (editing.lines.push(""), drawLines(editing.lines.length - 1, 0)) }),
+        );
+        if (focus !== undefined) {
+          const input = editor.querySelectorAll("input")[focus] as HTMLInputElement | undefined;
+          input?.focus();
+          if (input && caret !== undefined) input.setSelectionRange(caret, caret);
+        }
+      };
+      drawLines();
+      col.append(
+        h(
+          "div",
+          { className: "item-actions" },
+          btn("Cancel", () => ((this.editing = undefined), this.draw())),
+          btn("Save as new version", () => this.save("addItemVersion", { text: editing.lines.join("\n") }, true)),
+          btn("Save", () => this.save("saveItem", { id: item.id, text: editing.lines.join("\n") }, false), "primary"),
+        ),
+        status,
+        // editor beside the live preview (wraps under it on narrow windows)
+        h(
+          "div",
+          { className: "item-work" },
+          h("div", { className: "item-edit-col" }, h("p", { className: "muted small" }, "Edit any line. ↑/↓ change the number under the cursor (Shift: ±10). The preview shows the impact before you save."), editor),
+          card,
+        ),
+      );
+      changed();
+      return col;
+    }
+
+    const here = this.slot ? item.equipped.includes(this.slot) : false;
+    col.append(
+      h("p", { className: "muted small" }, "Hover an item to see its details and stat impact."),
+      h(
+        "div",
+        { className: "item-actions" },
+        btn("Edit", () => this.startEdit(item.id), "primary"),
+        btn("Duplicate", () => this.run("copyItem", { id: item.id }, true)),
+        btn("Copy text", () => this.copyText(item.id, status)),
+        this.slot ? (here ? btn("Unequip", () => this.run("equipItem", { slot: this.slot })) : btn("Equip here", () => this.run("equipItem", { slot: this.slot, id: item.id }))) : null,
+        btn("Delete", () => confirm(`Delete ${item.name}? This can't be undone.`) && this.run("deleteItem", { id: item.id }), "danger"),
+      ),
+      status,
+    );
+    return col;
+  }
+
+  /** Save the edit (in place, or as a new version); leave edit mode only if PoB accepted it. */
+  private async save(cmd: string, args: Record<string, unknown>, selectAdded: boolean) {
+    const r = await this.run(cmd, args, selectAdded);
+    if (r) {
+      this.editing = undefined;
+      this.draw();
+    }
+  }
+
+  private async startEdit(id: number) {
+    try {
+      const text = (await this.call("itemText", { id }, true)) as string;
+      this.editing = { id, lines: text.replace(/\n+$/, "").split("\n") };
+      this.draw();
+    } catch {
+      /* status bar shows the error */
+    }
+  }
+
+  private async copyText(id: number, status: HTMLElement) {
+    try {
+      await navigator.clipboard.writeText((await this.call("itemText", { id }, true)) as string);
+      status.textContent = "Item text copied to the clipboard.";
+    } catch (e) {
+      status.textContent = errorText(e);
+    }
+  }
+
+  private schedulePreview(card: HTMLElement, status: HTMLElement, id: number, text: string) {
+    clearTimeout(this.previewTimer);
+    this.previewTimer = window.setTimeout(() => this.loadPreview(card, status, { id, text, slot: this.slot }), 350);
+  }
+
+  /** Load PoB's tooltip into the card; ignores answers that arrive after a newer request. */
+  private loadPreview(card: HTMLElement, status: HTMLElement, args: Record<string, unknown>) {
+    const seq = ++this.previewSeq;
+    card.classList.add("stale");
+    this.call("itemTooltip", args, true)
+      .then((r) => {
+        if (seq !== this.previewSeq) return;
+        const p = r as Preview;
+        card.className = `item-card ${RARITY[p.rarity] ?? ""}`;
+        card.replaceChildren(...tooltipNodes(p.lines));
+        status.textContent = "";
+        status.classList.remove("error");
+      })
+      .catch((e) => {
+        if (seq !== this.previewSeq) return;
+        card.classList.remove("stale");
+        status.textContent = errorText(e);
+        status.classList.add("error");
+      });
+  }
+}

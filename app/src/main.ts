@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { TreeView, type TreeData, type TreeState } from "./tree";
 import { colored, stripCodes } from "./pobtext";
 import { SkillsView, type SkillGroup, type MainSkill, type StatRow } from "./skills";
+import { ItemsView, type Equipment } from "./items";
 
 type Summary = {
   tree: TreeState;
@@ -14,7 +15,7 @@ type Summary = {
   minionStats?: StatRow[];
   treeStats: StatRow[];
   warnings: string[];
-  items: { slot: string; name: string; rarity: string }[];
+  equipment: Equipment;
   skills: SkillGroup[];
   mainSkill: MainSkill;
 };
@@ -22,10 +23,9 @@ type Summary = {
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const statusEl = $("status");
 
-const RARITY_CLASS: Record<string, string> = { NORMAL: "normal", MAGIC: "magic", RARE: "rare", UNIQUE: "unique", RELIC: "unique" };
-
 let treeView: TreeView;
 let skillsView: SkillsView;
+let itemsView: ItemsView;
 let treeData: TreeData | undefined;
 let treeVersion: string | undefined;
 let current: Summary | undefined;
@@ -162,18 +162,7 @@ function render(s: Summary) {
   );
 
   skillsView.render(s.skills, s.mainSkill, s.mainSkillStats, s.minionStats);
-
-  const items = $("items");
-  items.replaceChildren();
-  for (const it of s.items) {
-    const li = document.createElement("li");
-    li.className = "row";
-    const slot = Object.assign(document.createElement("span"), { className: "muted slot", textContent: it.slot });
-    const name = Object.assign(document.createElement("span"), { className: RARITY_CLASS[it.rarity] ?? "", textContent: it.name });
-    li.append(slot, name);
-    items.append(li);
-  }
-  if (!s.items.length) items.append(Object.assign(document.createElement("li"), { className: "muted", textContent: "No items equipped" }));
+  itemsView.render(s.equipment);
 }
 
 let busy = Promise.resolve();
@@ -268,6 +257,7 @@ window.addEventListener("DOMContentLoaded", () => {
   });
   $("fit-tree").onclick = () => treeView.fit();
   skillsView = new SkillsView($("skills-view"), call);
+  itemsView = new ItemsView($("items-view"), call);
 
   for (const tab of document.querySelectorAll<HTMLButtonElement>("[role=tab]")) {
     tab.onclick = () => {
@@ -318,13 +308,4 @@ window.addEventListener("DOMContentLoaded", () => {
   $<HTMLInputElement>("level").onchange = (e) =>
     call("setLevel", { level: Number((e.target as HTMLInputElement).value) }).catch(() => {});
 
-  for (const [formId, cmd] of [["add-item", "addItem"]] as const) {
-    const form = $<HTMLFormElement>(formId);
-    form.onsubmit = (e) => {
-      e.preventDefault();
-      const field = form.elements.namedItem("text") as HTMLInputElement | HTMLTextAreaElement;
-      if (!field.value.trim()) return;
-      call(cmd, { text: field.value }).then(() => (field.value = "")).catch(() => {});
-    };
-  }
 });

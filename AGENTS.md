@@ -21,6 +21,8 @@ vendor/PathOfBuilding-PoE2/src (PoB, untouched)
   - `main.ts`: header, character sidebar, tabs, import dialog, autosave/restore.
   - `tree.ts`: canvas passive tree.
   - `skills.ts`: Skills tab.
+  - `items.ts`: Items tab (slots, item versions, PoB preview with inline editing).
+  - `dom.ts`: the `h()` element builder shared by the views.
   - `pobtext.ts`: renders PoB's `^N` / `^xRRGGBB` colour codes.
   - `call()` in `main.ts` queues engine calls one at a time, because the engine is single-threaded. Any response that carries `character` is a build summary and re-renders the UI.
 - **Rust** (`app/src-tauri/src`):
@@ -43,7 +45,7 @@ vendor/PathOfBuilding-PoE2/src (PoB, untouched)
 4. **Network and login live in Rust, not in the sidecar.** Headless PoB has no HTTP library (`lcurl` is stubbed) and no background scripts.
 5. **No GGG OAuth with someone else's identity.** Character import goes through the official PoB app, using PoB's own login. Never reuse PoB's OAuth client id (`pob`), and never read the login token from PoB's `Settings.xml`. Direct GGG sign-in was built and then removed on purpose; GGG isn't accepting new OAuth apps right now.
 6. **PoE2 data only.** The gem catalogue uses PoB's default gem-picker filter: no legacy gems, and none of the item- or tree-granted effects.
-7. **Keep it simple.** Prefer the smallest change that works, reuse existing helpers (`h()` in `skills.ts`, `el()` and `colored()` in `main.ts` and `pobtext.ts`), and avoid new dependencies. The frontend deliberately has no framework.
+7. **Keep it simple.** Prefer the smallest change that works, reuse existing helpers (`h()` in `dom.ts`, `tooltipNodes()` in `pobtext.ts`, `el()` and `colored()` in `main.ts` and `pobtext.ts`), and avoid new dependencies. The frontend deliberately has no framework.
 
 ## Generated and downloaded files (git-ignored)
 

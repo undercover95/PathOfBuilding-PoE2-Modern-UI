@@ -26,3 +26,17 @@ export function colored(text: string): DocumentFragment {
 }
 
 export const stripCodes = (s: string) => s.replace(CODE, "");
+
+/** One line of a PoB tooltip as the bridge returns it (gemTooltip, itemTooltip). */
+export type TipLine = { text?: string; title?: boolean; italic?: boolean; sep?: boolean };
+
+/** Render PoB tooltip lines: separators as <hr>, titles and italic description lines styled. */
+export function tooltipNodes(lines: TipLine[]): HTMLElement[] {
+  return lines.map((l) => {
+    if (l.sep) return document.createElement("hr");
+    const div = document.createElement("div");
+    div.className = (l.title ? "tip-title" : "") + (l.italic ? " tip-italic" : "");
+    div.append(colored(l.text ?? ""));
+    return div;
+  });
+}
