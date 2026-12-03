@@ -249,3 +249,4 @@ select { font: inherit; color: var(--text); background: var(--panel-2); border: 
 .hover-card { position: fixed; z-index: 60; pointer-events: none; box-shadow: 0 10px 30px rgba(0, 0, 0, .6); }
 .hover-card[hidden] { display: none; }
 .tile-name.one-line { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ui-scale { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }

@@ -96,12 +96,47 @@ async fn call_sidecar(state: &Pob, cmd: String, args: Value) -> Result<Value, St
     .map_err(|e| e.to_string())?
 }
 
-/// The current build is kept as PoB XML in the app's data folder so it survives restarts.
-fn current_build_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+/// A file in the app's data folder (%APPDATA%\dev.pobmodern.app), which survives restarts.
+fn data_file(app: &tauri::AppHandle, name: &str) -> Result<PathBuf, String> {
     use tauri::Manager;
     let dir = app.path().app_data_dir().map_err(|e| format!("no app data folder: {e}"))?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("can't create {}: {e}", dir.display()))?;
-    Ok(dir.join("current-build.xml"))
+    Ok(dir.join(name))
+}
+
+/// Write via a temporary file and rename, so a crash mid-write never leaves a truncated file.
+fn write_atomic(path: &PathBuf, contents: &str) -> Result<(), String> {
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, contents).map_err(|e| format!("can't write {}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, path).map_err(|e| format!("can't replace {}: {e}", path.display()))
+}
+
+/// The current build is kept as PoB XML so it survives restarts.
+fn current_build_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    data_file(app, "current-build.xml")
+}
+
+/// App preferences (e.g. text size) as a JSON object; empty if none were saved or the file is damaged.
+fn read_settings(app: &tauri::AppHandle) -> Result<serde_json::Map<String, Value>, String> {
+    let path = data_file(app, "settings.json")?;
+    Ok(std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default())
+}
+
+#[tauri::command]
+fn load_settings(app: tauri::AppHandle) -> Result<Value, String> {
+    Ok(Value::Object(read_settings(&app)?))
+}
+
+/// Set one preference, keeping the others.
+#[tauri::command]
+fn save_setting(app: tauri::AppHandle, key: String, value: Value) -> Result<(), String> {
+    let mut settings = read_settings(&app)?;
+    settings.insert(key, value);
+    write_atomic(&data_file(&app, "settings.json")?, &Value::Object(settings).to_string())
 }
 
 /// The build saved by the last session, if any.
@@ -115,16 +150,12 @@ fn load_current_build(app: tauri::AppHandle) -> Result<Option<String>, String> {
     }
 }
 
-/// Write via a temporary file and rename, so a crash mid-write never leaves a truncated build.
 #[tauri::command]
 fn save_current_build(app: tauri::AppHandle, xml: String) -> Result<(), String> {
     if !xml.contains("<PathOfBuilding") {
         return Err("refusing to save: not PoB build XML".into());
     }
-    let path = current_build_path(&app)?;
-    let tmp = path.with_extension("xml.tmp");
-    std::fs::write(&tmp, xml).map_err(|e| format!("can't write {}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, &path).map_err(|e| format!("can't replace {}: {e}", path.display()))
+    write_atomic(&current_build_path(&app)?, &xml)
 }
 
 /// Forward one command from the UI to the PoB bridge.
@@ -143,6 +174,8 @@ pub fn run() {
             pob,
             load_current_build,
             save_current_build,
+            load_settings,
+            save_setting,
             pob_desktop::pob_desktop_status,
             pob_desktop::pob_desktop_run,
             pob_desktop::pob_desktop_launch

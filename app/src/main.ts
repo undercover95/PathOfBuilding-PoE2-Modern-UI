@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { TreeView, type TreeData, type TreeState } from "./tree";
 import { colored, stripCodes } from "./pobtext";
 import { SkillsView, type SkillGroup, type MainSkill, type StatRow } from "./skills";
@@ -257,7 +258,23 @@ function setupImport() {
   $("import-close").onclick = () => dialog.close();
 }
 
+// ---- Text size: the window's zoom (like Ctrl+= in a browser) scales all text and controls together,
+// and canvases stay sharp. Saved in the app's settings.json (Rust load_settings / save_setting).
+async function setupUiScale() {
+  const select = $<HTMLSelectElement>("ui-scale");
+  const apply = () => getCurrentWebview().setZoom(Number(select.value)).catch((e) => console.warn("zoom failed:", e));
+  select.onchange = () => {
+    apply();
+    invoke("save_setting", { key: "uiScale", value: Number(select.value) }).catch((e) => console.warn("couldn't save text size:", e));
+  };
+  const settings = await invoke<{ uiScale?: number }>("load_settings").catch(() => ({}) as { uiScale?: number });
+  const saved = String(settings.uiScale ?? "");
+  if ([...select.options].some((o) => o.value === saved)) select.value = saved;
+  apply();
+}
+
 window.addEventListener("DOMContentLoaded", () => {
+  setupUiScale();
   setupImport();
   // attribute nodes get PoB's default attribute (Strength), as when no attribute hotkey is held
   treeView = new TreeView($<HTMLCanvasElement>("tree"), $("tree-tooltip"), (node) => {
