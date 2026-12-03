@@ -227,12 +227,31 @@ select { font: inherit; color: var(--text); background: var(--panel-2); border: 
 .version-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .version-btn.on { border-color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
 .version-btn.equipped .small { color: var(--accent); }
-.add-item-btn { font-size: 12px; }
-.paste-box { flex-basis: 100%; display: grid; gap: 6px; max-width: 520px; }
+.add-item-btn { display: inline-flex; align-items: center; gap: 6px; align-self: stretch; padding: 5px 12px; font-size: 12px; color: var(--muted); background: transparent; border: 1px dashed var(--border); }
+.add-item-btn:hover { color: var(--accent); border-color: var(--accent); background: rgba(200,164,90,.06); }
+.add-item-btn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.paste-box { flex-basis: 100%; display: grid; gap: 8px; max-width: 520px; padding: 12px; background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.35); }
+.paste-box p { margin: 0; }
+.paste-head { display: flex; align-items: center; gap: 8px; color: var(--accent); }
+.paste-head svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tbtn.icon-only { padding: 4px; gap: 0; }
+.item-toolbar.plain { padding: 0; background: none; border: 0; }
 .paste-box textarea, .item-line { font: 12px Consolas, monospace; }
-.paste-box textarea { width: 100%; resize: vertical; }
+.paste-box textarea { width: 100%; resize: vertical; background: #0d0c0f; line-height: 1.45; }
 .item-panel { display: grid; gap: 8px; justify-items: start; }
 .item-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.item-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; }
+.item-toolbar .spacer { flex: 1; }
+.tgroup { display: flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.tgroup .tbtn { border: 0; border-radius: 0; background: transparent; }
+.tgroup .tbtn + .tbtn { border-left: 1px solid var(--border); }
+.tgroup .tbtn:hover { background: var(--panel-2); color: var(--accent); }
+.tbtn { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; transition: background .12s, color .12s, border-color .12s; }
+.tbtn svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tbtn.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+.tbtn.ghost:hover { color: var(--text); border-color: var(--border); }
+.tbtn.ghost.danger:hover, .tbtn.confirm { color: var(--danger); border-color: var(--danger); background: rgba(255, 107, 107, .1); }
+.tbtn.done { color: #7fd17f; }
 .item-status.error { color: var(--danger); }
 .item-status:empty { display: none; }
 .item-work { justify-self: stretch; display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
@@ -255,3 +274,13 @@ select { font: inherit; color: var(--text); background: var(--panel-2); border: 
 .gear-tile.has-art .tile-name, .gear-tile.has-art .tile-glyph { display: none; }
 /* never taller than the window: a long PoB comparison is cut at the bottom, not pushed off-screen */
 .hover-card { max-height: calc(100vh - 16px); overflow: hidden; }
+.versions-add { flex-basis: 100%; padding-top: 4px; }
+/* the paste panel floats under its button so the layout doesn't shift */
+.versions-add { position: relative; }
+.versions-add .paste-box { position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; width: min(460px, 90vw); }
+.add-item-btn.on { color: var(--accent); border-color: var(--accent); border-style: solid; }
+.paste-head .spacer { flex: 1; }
+.versions-add .paste-box { max-height: min(75vh, 720px); overflow: auto; }
+.paste-result { display: grid; gap: 8px; }
+.paste-result[hidden], .paste-box textarea[hidden] { display: none; }
+.paste-result .item-card { width: 100%; }

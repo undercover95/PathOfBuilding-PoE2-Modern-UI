@@ -427,7 +427,7 @@ function handlers.itemTooltip(args)
 	local lines = { }
 	for _, line in ipairs(tooltipLines(tooltip)) do
 		-- drop PoB's keyboard hint ("Press Ctrl+D ... to disable stat differences"); it doesn't apply here
-		if not (line.text and line.text:find("Ctrl%+D")) then table.insert(lines, line) end
+		if not (line.text and (line.text:find("Ctrl%+D") or line.text:find("^Tip: Hold Shift"))) then table.insert(lines, line) end
 	end
 	local other = args.compareTo and build.itemsTab.items[tonumber(args.compareTo)]
 	if other and other ~= item and args.slot then

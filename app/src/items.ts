@@ -62,6 +62,55 @@ export function nudgeNumber(line: string, caret: number, delta: number): { line:
   }
 }
 
+// Small line icons for the item toolbar (static, trusted markup).
+const ICONS: Record<string, string> = {
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+  clipboard: '<rect x="6" y="5" width="12" height="16" rx="2"/><path d="M9 5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1"/><path d="M9 11h6M9 15h4"/>',
+  equip: '<path d="M12 4v11"/><path d="M8 11l4 4 4-4"/><path d="M5 20h14"/>',
+  unequip: '<path d="M12 15V4"/><path d="M8 8l4-4 4 4"/><path d="M5 20h14"/>',
+  trash: '<path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/>',
+  check: '<path d="M5 12l5 5L20 7"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+};
+
+function icon(name: string) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.innerHTML = ICONS[name] ?? "";
+  return svg;
+}
+
+/** Toolbar button: icon + label, with a hover explanation. */
+function tbtn(label: string, iconName: string, onclick: () => unknown, variant = "", title = "") {
+  return h("button", { type: "button", className: `tbtn ${variant}`.trim(), title, onclick: () => void onclick() }, icon(iconName), h("span", {}, label));
+}
+
+function setLabel(button: HTMLElement, text: string) {
+  const span = button.querySelector("span");
+  if (span) span.textContent = text;
+}
+
+/**
+ * Item text as the game copies it. Text selected on the trade site has no "Rarity:" header or
+ * "--------" sections (name, base, class, "Key: value" properties, then mods), so rebuild those.
+ * shortcut: every mod becomes an explicit (the site's text doesn't mark implicits/runes) and two name
+ * lines count as Rare (uniques evaluate the same); revisit if trade text gains markers.
+ */
+export function toGameText(raw: string) {
+  if (/^\s*(Item Class|Rarity):/m.test(raw)) return raw;
+  const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("~"));
+  const firstProp = lines.findIndex((l) => /^[^:]+: \S/.test(l));
+  const head = firstProp > 0 ? lines.slice(0, firstProp - 1) : lines.slice(0, 1); // drop the class line ("Wand")
+  let i = Math.max(firstProp, head.length);
+  const props: string[] = [];
+  while (i < lines.length && /^[^:]+: \S/.test(lines[i])) props.push(lines[i++]);
+  const rarity = head.length > 1 ? "Rare" : "Magic";
+  return [`Rarity: ${rarity}`, ...head, "--------", ...props, "--------", ...lines.slice(i)].join("\n");
+}
+
 export class ItemsView {
   private eq: Equipment = { slots: [], items: [] };
   private slot?: string;
@@ -260,19 +309,42 @@ export class ItemsView {
     }
     if (!this.fitting().length) col.append(h("p", { className: "muted small" }, "No items for this slot yet."));
 
+    const addRow = h("div", { className: "versions-add" }, h("button", { type: "button", className: `add-item-btn${this.pasting ? " on" : ""}`, title: "Paste an item copied from the game or a trade site to see if it's an upgrade", ariaExpanded: String(this.pasting), onclick: () => ((this.pasting = !this.pasting), this.draw()) }, icon("plus"), h("span", {}, "Add / evaluate item")));
+    col.append(addRow);
     if (this.pasting) {
-      const text = h("textarea", { rows: 8, placeholder: "Paste an item copied from the game (Ctrl+C on the item in game)", ariaLabel: "Item text" });
-      const add = h("button", { type: "button", className: "primary", textContent: "Add item" });
-      add.onclick = () => {
-        if (!text.value.trim()) return;
+      const text = h("textarea", { rows: 7, spellcheck: false, placeholder: "Item Class: Wands\nRarity: Rare\n…", ariaLabel: "Item text" });
+      const close = () => ((this.pasting = false), this.draw());
+      const card = h("div", { className: "item-card" });
+      const status = h("p", { className: "item-status small" });
+      const keep = tbtn("Add item", "check", () => {
         this.pasting = false;
-        this.run("addItem", { text: text.value }, true);
+        this.run("addItem", { text: toGameText(text.value) }, true);
+      }, "primary", "Add it to this slot's versions");
+      const result: HTMLElement = h("div", { className: "paste-result", hidden: true }, card, h("div", { className: "item-toolbar plain" }, tbtn("Try another", "clipboard", () => ((result.hidden = true), (text.hidden = false), (text.value = ""), text.focus()), "ghost"), h("span", { className: "spacer" }), keep));
+      // evaluate first: show PoB's tooltip with the stat changes against what's equipped, nothing is added yet
+      const evaluate = () => {
+        if (!text.value.trim()) return text.focus();
+        text.hidden = true;
+        result.hidden = false;
+        this.loadPreview(card, status, { text: toGameText(text.value), slot: this.slot });
       };
-      const cancel = h("button", { type: "button", textContent: "Cancel", onclick: () => ((this.pasting = false), this.draw()) });
-      col.append(h("div", { className: "paste-box" }, text, h("div", { className: "item-actions" }, cancel, add)));
+      text.addEventListener("paste", () => setTimeout(evaluate));
+      text.addEventListener("keydown", (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === "Enter") (e.preventDefault(), evaluate());
+      });
+      addRow.addEventListener("keydown", (e) => e.key === "Escape" && (e.preventDefault(), close()));
+      addRow.append(
+        h(
+          "div",
+          { className: "paste-box" },
+          h("div", { className: "paste-head" }, icon("clipboard"), h("strong", {}, "Evaluate an item"), h("span", { className: "spacer" }), tbtn("", "close", close, "ghost icon-only", "Close (Esc)")),
+          h("p", { className: "muted small" }, "Copy an item in game (hover, ", h("kbd", {}, "Ctrl"), " + ", h("kbd", {}, "C"), ") or with ", h("b", {}, "Copy Item"), " on a trade site listing, then paste here. You'll see what it changes before deciding to keep it."),
+          text,
+          result,
+          status,
+        ),
+      );
       queueMicrotask(() => text.focus());
-    } else {
-      col.append(h("button", { type: "button", className: "add-item-btn", textContent: "+ Paste item from game", onclick: () => ((this.pasting = true), this.draw()) }));
     }
     return col;
   }
@@ -286,7 +358,6 @@ export class ItemsView {
     }
     const card = h("div", { className: `item-card ${RARITY[item.rarity] ?? ""}` }, h("p", { className: "muted small" }, "Loading preview…"));
     const status = h("p", { className: "item-status small", role: "status" });
-    const btn = (label: string, onclick: () => void, extra = "") => h("button", { type: "button", textContent: label, className: extra, onclick });
 
     if (this.editing?.id === item.id) {
       const editing = this.editing;
@@ -327,15 +398,28 @@ export class ItemsView {
         }
       };
       drawLines();
+      const text = () => editing.lines.join("\n");
+      const cancel = () => ((this.editing = undefined), this.draw());
+      const saveInPlace = () => this.save("saveItem", { id: item.id, text: text() }, false);
+      // Ctrl+S saves, Esc cancels while editing
+      col.addEventListener("keydown", (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") (e.preventDefault(), saveInPlace());
+        else if (e.key === "Escape") (e.preventDefault(), cancel());
+      });
       col.append(
         h(
           "div",
-          { className: "item-actions" },
-          btn("Cancel", () => ((this.editing = undefined), this.draw())),
-          btn("Save as new version", () => this.save("addItemVersion", { text: editing.lines.join("\n") }, true)),
-          btn("Save", () => this.save("saveItem", { id: item.id, text: editing.lines.join("\n") }, false), "primary"),
-          // an unequipped version: save the edit and put it on in one step
-          this.slot && !item.equipped.includes(this.slot) ? btn("Save and equip", () => this.saveAndEquip(item.id, editing.lines.join("\n")), "primary") : null,
+          { className: "item-toolbar" },
+          tbtn("Cancel", "close", cancel, "ghost", "Discard edits (Esc)"),
+          h("span", { className: "spacer" }),
+          h(
+            "div",
+            { className: "tgroup" },
+            tbtn("Save as new version", "copy", () => this.save("addItemVersion", { text: text() }, true), "", "Keep this item and add the edit as a separate version"),
+            // an unequipped version: save the edit and put it on in one step
+            this.slot && !item.equipped.includes(this.slot) ? tbtn("Save and equip", "equip", () => this.saveAndEquip(item.id, text()), "", "Save this version and equip it here") : null,
+          ),
+          tbtn("Save", "check", saveInPlace, "primary", "Save changes to this item (Ctrl+S)"),
         ),
         status,
         // editor beside the live preview (wraps under it on narrow windows)
@@ -351,17 +435,31 @@ export class ItemsView {
     }
 
     const here = this.slot ? item.equipped.includes(this.slot) : false;
+    const copyBtn = tbtn("Copy text", "clipboard", () => this.copyText(item.id, copyBtn, status), "", "Copy the item in game text format");
+    // delete asks for a second click instead of a dialog; resets after a few seconds
+    const deleteBtn = tbtn("Delete", "trash", () => {
+      if (deleteBtn.classList.contains("confirm")) return this.run("deleteItem", { id: item.id });
+      deleteBtn.classList.add("confirm");
+      setLabel(deleteBtn, "Click again to delete");
+      setTimeout(() => (deleteBtn.classList.remove("confirm"), setLabel(deleteBtn, "Delete")), 3000);
+    }, "ghost danger", "Delete this item version");
     col.append(
-      h("p", { className: "muted small" }, "Hover an item to see its details and stat impact."),
       h(
         "div",
-        { className: "item-actions" },
-        btn("Edit", () => this.startEdit(item.id), "primary"),
-        btn("Duplicate", () => this.run("copyItem", { id: item.id }, true)),
-        btn("Copy text", () => this.copyText(item.id, status)),
-        this.slot ? (here ? btn("Unequip", () => this.run("equipItem", { slot: this.slot })) : btn("Equip here", () => this.run("equipItem", { slot: this.slot, id: item.id }))) : null,
-        btn("Delete", () => confirm(`Delete ${item.name}? This can't be undone.`) && this.run("deleteItem", { id: item.id }), "danger"),
+        { className: "item-toolbar" },
+        this.slot && !here ? tbtn("Equip here", "equip", () => this.run("equipItem", { slot: this.slot, id: item.id }), "primary", "Put this version on in this slot") : null,
+        tbtn("Edit", "edit", () => this.startEdit(item.id), "primary", "Edit the item's lines and see the stat impact before saving"),
+        h(
+          "div",
+          { className: "tgroup" },
+          tbtn("Duplicate", "copy", () => this.run("copyItem", { id: item.id }, true), "", "Make a copy to experiment with"),
+          copyBtn,
+          this.slot && here ? tbtn("Unequip", "unequip", () => this.run("equipItem", { slot: this.slot }), "", "Take this item off") : null,
+        ),
+        h("span", { className: "spacer" }),
+        deleteBtn,
       ),
+      h("p", { className: "muted small" }, "Hover an item to see its details and stat impact."),
       status,
     );
     return col;
@@ -394,10 +492,12 @@ export class ItemsView {
     }
   }
 
-  private async copyText(id: number, status: HTMLElement) {
+  private async copyText(id: number, button: HTMLButtonElement, status: HTMLElement) {
     try {
       await navigator.clipboard.writeText((await this.call("itemText", { id }, true)) as string);
-      status.textContent = "Item text copied to the clipboard.";
+      button.classList.add("done");
+      setLabel(button, "Copied");
+      setTimeout(() => (button.classList.remove("done"), setLabel(button, "Copy text")), 1500);
     } catch (e) {
       status.textContent = errorText(e);
     }

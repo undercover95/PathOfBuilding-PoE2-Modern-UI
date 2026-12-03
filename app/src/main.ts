@@ -55,10 +55,40 @@ function el(tag: string, className: string, ...children: (Node | string)[]) {
   return e;
 }
 
+/** Hover text for the character sidebar: what each stat means, in plain words. */
+const CHARACTER_HELP: Record<string, string> = {
+  FullDPS: "Combined damage per second of every skill counted in Full DPS.",
+  Life: "Your life. You die when it reaches 0.",
+  EnergyShield: "A protective layer on top of life: damage is taken from energy shield first. It recharges after a short time without taking damage.",
+  Mana: "Spent to use most skills.",
+  Ward: "Runic ward: an extra protective pool that absorbs damage.",
+  Spirit: "Reserved by persistent skills such as auras, heralds, buffs and minions. Shown as unreserved / total.",
+  FireResist: "Reduces fire damage you take by this percentage. Capped at 75% unless raised; red means below 0%.",
+  ColdResist: "Reduces cold damage you take by this percentage. Capped at 75% unless raised; red means below 0%.",
+  LightningResist: "Reduces lightning damage you take by this percentage. Capped at 75% unless raised; red means below 0%.",
+  ChaosResist: "Reduces chaos damage you take by this percentage. Capped at 75% unless raised.",
+  Evasion: "Gives a chance to evade enemy hits entirely.",
+  Armour: "Reduces physical damage from hits. Works best against many small hits, less against one big hit.",
+  TotalEHP: "Effective hit pool: roughly how much raw damage you can take before dying, after your defences.",
+  EffectiveMovementSpeedMod: "How much faster or slower you move than normal.",
+  Attributes: "Strength / Dexterity / Intelligence: needed to equip items and gems, and each grants small bonuses.",
+  LifeRegenRecovery: "Life regenerated per second.",
+  ManaRegenRecovery: "Mana regenerated per second.",
+  EnergyShieldRegenRecovery: "Energy shield regenerated per second (separate from its recharge).",
+  NetLifeRegen: "Life recovered per second after life drains and costs are subtracted.",
+};
+
 /**
  * Slim character sidebar: resources, resistances, a few defences and attributes.
  * Values are PoB-formatted (and coloured, e.g. uncapped resistances); a stat PoB hides (zero) is skipped.
  */
+/** A label/value pair for a <dl>, both showing the stat's explanation on hover. */
+function helpRow(key: string, label: string, ...value: (Node | string)[]) {
+  const dt = el("dt", "", label), dd = el("dd", "", ...value);
+  dt.title = dd.title = CHARACTER_HELP[key] ?? "";
+  return [dt, dd];
+}
+
 function renderCharacter(rows: StatRow[]) {
   const stat = (key: string) => rows.find((r) => r.key === key);
   const value = (key: string) => colored(stat(key)?.value ?? "");
@@ -71,13 +101,13 @@ function renderCharacter(rows: StatRow[]) {
     cards.append(c);
     return c;
   };
-  if (stat("FullDPS")) card("Full DPS", value("FullDPS")).title = "Damage per second of every skill in the build";
+  if (stat("FullDPS")) card("Full DPS", value("FullDPS")).title = CHARACTER_HELP.FullDPS;
   for (const [key, label] of [["Life", "Life"], ["EnergyShield", "Energy shield"], ["Mana", "Mana"], ["Ward", "Runic ward"]]) {
-    if (stat(key)) card(label, value(key));
+    if (stat(key)) card(label, value(key)).title = CHARACTER_HELP[key];
   }
   if (stat("Spirit")) {
     // unreserved / total; PoB hides "unreserved" when nothing is reserved
-    card("Spirit", stat("SpiritUnreserved") ? value("SpiritUnreserved") : value("Spirit"), " / ", value("Spirit"));
+    card("Spirit", stat("SpiritUnreserved") ? value("SpiritUnreserved") : value("Spirit"), " / ", value("Spirit")).title = CHARACTER_HELP.Spirit;
   }
   root.append(cards);
 
@@ -85,24 +115,24 @@ function renderCharacter(rows: StatRow[]) {
   for (const [key, cls, label] of [["FireResist", "fire", "Fire"], ["ColdResist", "cold", "Cold"], ["LightningResist", "lightning", "Lightning"], ["ChaosResist", "chaos", "Chaos"]]) {
     const over = stat(key)?.over;
     const r = el("div", `res ${cls}`, el("span", "small", label), el("strong", "", value(key), over ? el("span", "over", colored(over)) : ""));
-    r.title = `${label} resistance`;
+    r.title = CHARACTER_HELP[key];
     res.append(r);
   }
   root.append(el("h3", "", "Resistances"), res);
 
   const list = el("dl", "char-list");
   for (const [key, label] of [["Evasion", "Evasion"], ["Armour", "Armour"], ["TotalEHP", "Effective HP"], ["EffectiveMovementSpeedMod", "Movement speed"]]) {
-    if (stat(key)) list.append(el("dt", "", label), el("dd", "", value(key)));
+    if (stat(key)) list.append(...helpRow(key, label, value(key)));
   }
   if (stat("Str") || stat("Dex") || stat("Int")) {
-    list.append(el("dt", "", "Str / Dex / Int"), el("dd", "", value("Str"), " / ", value("Dex"), " / ", value("Int")));
+    list.append(...helpRow("Attributes", "Str / Dex / Int", value("Str"), " / ", value("Dex"), " / ", value("Int")));
   }
   root.append(el("h3", "", "Defence"), list);
 
   // per-second recovery; PoB hides a row that is zero (e.g. ES regen without energy shield)
   const recovery = el("dl", "char-list");
   for (const [key, label] of [["LifeRegenRecovery", "Life regen"], ["ManaRegenRecovery", "Mana regen"], ["EnergyShieldRegenRecovery", "ES regen"], ["NetLifeRegen", "Net life recovery"]]) {
-    if (stat(key)) recovery.append(el("dt", "", label), el("dd", "", value(key)));
+    if (stat(key)) recovery.append(...helpRow(key, label, value(key)));
   }
   if (recovery.childElementCount) root.append(el("h3", "", "Recovery"), recovery);
 }
