@@ -2,7 +2,7 @@
 // with inline editing. Every preview is PoB's own item tooltip (bridge itemTooltip), including its
 // stat comparison, so unsaved edits show their impact on the build before saving.
 
-import { h } from "./dom";
+import { h, keepOpenOnHover, wheelScrolls } from "./dom";
 import { tooltipNodes, type TipLine } from "./pobtext";
 import { itemArtUrl } from "./itemart";
 
@@ -123,9 +123,11 @@ export class ItemsView {
   private hoverCard = h("div", { className: "item-card hover-card", hidden: true, role: "tooltip" });
   private hoverTarget?: HTMLElement;
   private hoverCache = new Map<string, Promise<Preview>>();
+  private hoverKeep: { leave: () => void; stay: () => void };
 
   constructor(private root: HTMLElement, private call: Call) {
     document.body.append(this.hoverCard);
+    this.hoverKeep = keepOpenOnHover(this.hoverCard, () => this.hideHover());
   }
 
   /**
@@ -135,6 +137,7 @@ export class ItemsView {
   private attachHover(target: HTMLElement, id: number | undefined, slot: string | undefined, compareTo?: number, compareLabel?: string) {
     if (!id) return;
     target.addEventListener("mouseenter", () => {
+      this.hoverKeep.stay();
       this.hoverTarget = target;
       const key = `${id}|${slot ?? ""}|${compareTo ?? ""}`;
       let p = this.hoverCache.get(key);
@@ -148,6 +151,7 @@ export class ItemsView {
         this.hoverCard.className = `item-card hover-card ${RARITY[preview.rarity] ?? ""}`;
         this.hoverCard.replaceChildren(...tooltipNodes(preview.lines));
         this.hoverCard.hidden = false;
+        this.hoverCard.scrollTop = 0;
         // right of the element, or left of it when there's no room; kept inside the window
         const r = target.getBoundingClientRect();
         const w = this.hoverCard.offsetWidth, ht = this.hoverCard.offsetHeight;
@@ -156,7 +160,8 @@ export class ItemsView {
         this.hoverCard.style.top = `${Math.max(8, Math.min(r.top, window.innerHeight - ht - 8))}px`;
       }).catch(() => {});
     });
-    target.addEventListener("mouseleave", () => this.hideHover());
+    target.addEventListener("mouseleave", () => this.hoverKeep.leave());
+    wheelScrolls(target, this.hoverCard);
   }
 
   private hideHover() {

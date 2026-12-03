@@ -2,7 +2,7 @@
 // All edits go to bridge commands that drive PoB's own SkillsTab controls.
 // Gem icons come from /gem-icons (tools/gem-icons/fetch.mjs); hover text is PoB's own gem tooltip.
 
-import { h } from "./dom";
+import { h, keepOpenOnHover, wheelScrolls } from "./dom";
 import { colored, stripCodes, tooltipNodes, type TipLine } from "./pobtext";
 
 export type Attr = "str" | "dex" | "int";
@@ -80,11 +80,13 @@ function gemFace(gemId: string | undefined, name: string) {
 class Caption {
   private el = h("div", { className: "tooltip skill-caption", hidden: true });
   private target?: HTMLElement;
+  private keep = keepOpenOnHover(this.el, () => this.hide());
   constructor() {
     document.body.append(this.el);
   }
   attach(target: HTMLElement, quick: string, opts: { load?: () => Promise<Tip>; icon?: string; hint?: string } = {}) {
     target.addEventListener("mouseenter", () => {
+      this.keep.stay();
       this.target = target;
       this.show(target, [h("strong", {}, quick)], opts.icon, opts.hint);
       opts.load?.()
@@ -93,7 +95,8 @@ class Caption {
         })
         .catch(() => {});
     });
-    target.addEventListener("mouseleave", () => this.hide());
+    target.addEventListener("mouseleave", () => this.keep.leave());
+    wheelScrolls(target, this.el);
   }
   private lines(tip: Tip) {
     return tooltipNodes(tip.lines);
@@ -106,6 +109,7 @@ class Caption {
       ...(hint ? [h("div", { className: "muted small tip-hint" }, hint)] : []),
     );
     this.el.hidden = false;
+    this.el.scrollTop = 0;
     // below the element, or above it when there's no room
     const r = target.getBoundingClientRect();
     const w = this.el.offsetWidth, ht = this.el.offsetHeight;

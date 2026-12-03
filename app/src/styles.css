@@ -131,7 +131,7 @@ select { font: inherit; color: var(--text); background: var(--panel-2); border: 
 .add-skill { justify-self: start; }
 
 /* hover captions, gem editor and gem search */
-.skill-caption { position: fixed; z-index: 50; max-width: 420px; pointer-events: none; }
+.skill-caption { position: fixed; z-index: 50; max-width: 420px; pointer-events: auto; }
 .skill-caption .warn { color: var(--danger); }
 .popover { position: fixed; z-index: 40; width: 320px; max-height: 60vh; overflow: auto; display: grid; gap: 8px; padding: 12px; background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, .5); }
 .popover[hidden] { display: none; } /* display: grid above would otherwise override the hidden attribute */
@@ -265,7 +265,7 @@ select { font: inherit; color: var(--text); background: var(--panel-2); border: 
 .item-editor { display: grid; gap: 2px; }
 .item-line { width: 100%; padding: 4px 8px; border-radius: 4px; background: #0d0c0f; }
 .add-line { justify-self: start; font-size: 12px; padding: 2px 8px; }
-.hover-card { position: fixed; z-index: 60; pointer-events: none; box-shadow: 0 10px 30px rgba(0, 0, 0, .6); }
+.hover-card { position: fixed; z-index: 60; box-shadow: 0 10px 30px rgba(0, 0, 0, .6); }
 .hover-card[hidden] { display: none; }
 .tile-name.one-line { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ui-scale { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
@@ -291,3 +291,6 @@ select { font: inherit; color: var(--text); background: var(--panel-2); border: 
 .res.cold .res-label svg { stroke: #6fb4ff; }
 .res.lightning .res-label svg { stroke: #ffd34d; fill: rgba(255, 211, 77, .25); }
 .res.chaos .res-label svg { stroke: #d36fc0; }
+/* floating cards never run off the window: they scroll (mouse wheel over the hovered element) */
+.hover-card, .skill-caption { max-height: calc(100vh - 16px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--accent) transparent; }
+.tooltip { max-height: calc(100vh - 16px); overflow-y: auto; }
