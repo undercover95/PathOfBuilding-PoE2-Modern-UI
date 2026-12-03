@@ -423,6 +423,11 @@ function handlers.itemTooltip(args)
 	-- Optional comparison with another version of the item in the same slot (args.compareTo): PoB's
 	-- calculator puts each one in the slot (repSlotName/repItem, as AddItemTooltip does for the
 	-- equipped item) and PoB's own comparison lists the difference. The build itself isn't changed.
+	local lines = { }
+	for _, line in ipairs(tooltipLines(tooltip)) do
+		-- drop PoB's keyboard hint ("Press Ctrl+D ... to disable stat differences"); it doesn't apply here
+		if not (line.text and line.text:find("Ctrl%+D")) then table.insert(lines, line) end
+	end
 	local other = args.compareTo and build.itemsTab.items[tonumber(args.compareTo)]
 	if other and other ~= item and args.slot then
 		local calcFunc = build.calcsTab:GetMiscCalculator()
@@ -431,15 +436,18 @@ function handlers.itemTooltip(args)
 		-- copies share a name, so the UI passes its version label (e.g. "v3") to tell them apart
 		local header = "^7Compared with " .. colorCodes[other.rarity] .. other.name
 			.. (args.compareLabel and (" · " .. tostring(args.compareLabel)) or "") .. "^7 (selected):"
-		tooltip:AddSeparator(14)
-		if build:AddStatComparesToTooltip(tooltip, withOther, withThis, header) == 0 then
-			tooltip:AddLine(14, header .. " ^8no stat changes")
+		local compare = new("Tooltip"):Tooltip()
+		if build:AddStatComparesToTooltip(compare, withOther, withThis, header) == 0 then
+			compare:AddLine(14, header .. " ^8no stat changes")
 		end
-	end
-	local lines = { }
-	for _, line in ipairs(tooltipLines(tooltip)) do
-		-- drop PoB's keyboard hint ("Press Ctrl+D ... to disable stat differences"); it doesn't apply here
-		if not (line.text and line.text:find("Ctrl%+D")) then table.insert(lines, line) end
+		-- put it before PoB's (often long) comparison with the equipped item, so it's always in view
+		local at = #lines + 1
+		for i, line in ipairs(lines) do
+			if line.text and line.text:find("will give you") then at = i break end
+		end
+		local section = tooltipLines(compare)
+		table.insert(section, { sep = true })
+		for i = #section, 1, -1 do table.insert(lines, at, section[i]) end
 	end
 	return { lines = lines, rarity = item.rarity }
 end

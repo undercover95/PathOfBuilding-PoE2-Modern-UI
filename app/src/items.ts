@@ -252,8 +252,9 @@ export class ItemsView {
         h("span", { className: RARITY[item.rarity] ?? "" }, item.name, n > 1 ? h("span", { className: "muted" }, ` · v${n}`) : null),
         h("span", { className: "muted small" }, state),
       );
-      // compare with the selected version too, unless that is the equipped one (PoB already compares with it)
-      const compareTo = selected && selected.id !== item.id && !selected.equipped.includes(this.slot!) ? selected.id : undefined;
+      // compare with the selected version (also when it's the equipped one): this section comes first in
+      // the card, while PoB's own "Equipping this item…" list is often long and cut off at the bottom
+      const compareTo = selected && selected.id !== item.id ? selected.id : undefined;
       this.attachHover(chip, item.id, this.slot, compareTo, compareTo ? label.get(compareTo) : undefined);
       col.append(chip);
     }

@@ -253,3 +253,5 @@ select { font: inherit; color: var(--text); background: var(--panel-2); border: 
 /* item art in inventory tiles: fills the tile like in game; text shows until it loads */
 .tile-art { position: absolute; inset: 3px; width: calc(100% - 6px); height: calc(100% - 6px); object-fit: contain; pointer-events: none; }
 .gear-tile.has-art .tile-name, .gear-tile.has-art .tile-glyph { display: none; }
+/* never taller than the window: a long PoB comparison is cut at the bottom, not pushed off-screen */
+.hover-card { max-height: calc(100vh - 16px); overflow: hidden; }
