@@ -91,13 +91,20 @@ function renderCharacter(rows: StatRow[]) {
   root.append(el("h3", "", "Resistances"), res);
 
   const list = el("dl", "char-list");
-  for (const [key, label] of [["Evasion", "Evasion"], ["Armour", "Armour"], ["TotalEHP", "Effective HP"], ["NetLifeRegen", "Net life recovery"], ["EffectiveMovementSpeedMod", "Movement speed"]]) {
+  for (const [key, label] of [["Evasion", "Evasion"], ["Armour", "Armour"], ["TotalEHP", "Effective HP"], ["EffectiveMovementSpeedMod", "Movement speed"]]) {
     if (stat(key)) list.append(el("dt", "", label), el("dd", "", value(key)));
   }
   if (stat("Str") || stat("Dex") || stat("Int")) {
     list.append(el("dt", "", "Str / Dex / Int"), el("dd", "", value("Str"), " / ", value("Dex"), " / ", value("Int")));
   }
   root.append(el("h3", "", "Defence"), list);
+
+  // per-second recovery; PoB hides a row that is zero (e.g. ES regen without energy shield)
+  const recovery = el("dl", "char-list");
+  for (const [key, label] of [["LifeRegenRecovery", "Life regen"], ["ManaRegenRecovery", "Mana regen"], ["EnergyShieldRegenRecovery", "ES regen"], ["NetLifeRegen", "Net life recovery"]]) {
+    if (stat(key)) recovery.append(el("dt", "", label), el("dd", "", value(key)));
+  }
+  if (recovery.childElementCount) root.append(el("h3", "", "Recovery"), recovery);
 }
 
 /** What the passive tree alone contributes, from PoB's tree-only output stats (zeros are hidden by PoB). */

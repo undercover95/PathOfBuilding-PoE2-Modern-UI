@@ -66,7 +66,8 @@ local CHARACTER_STATS = {
 	"FullDPS",
 	"Life", "EnergyShield", "Mana", "Spirit", "SpiritUnreserved", "Ward",
 	"FireResist", "ColdResist", "LightningResist", "ChaosResist",
-	"Evasion", "Armour", "TotalEHP", "NetLifeRegen", "EffectiveMovementSpeedMod",
+	"Evasion", "Armour", "TotalEHP", "EffectiveMovementSpeedMod",
+	"LifeRegenRecovery", "ManaRegenRecovery", "EnergyShieldRegenRecovery", "NetLifeRegen",
 	"Str", "Dex", "Int",
 }
 local MAIN_SKILL_STATS = {
