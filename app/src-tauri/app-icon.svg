@@ -15,8 +15,11 @@
     </linearGradient>
   </defs>
 
-  <rect x="32" y="32" width="960" height="960" rx="210" fill="url(#bg)"/>
-  <rect x="32" y="32" width="960" height="960" rx="210" fill="none" stroke="#c8a45a" stroke-opacity=".55" stroke-width="12"/>
+  <rect x="0" y="0" width="1024" height="1024" rx="200" fill="url(#bg)"/>
+  <rect x="8" y="8" width="1008" height="1008" rx="194" fill="none" stroke="#c8a45a" stroke-opacity=".55" stroke-width="16"/>
+
+  <!-- motif scaled up to fill the tile -->
+  <g transform="translate(512 512) scale(1.22) translate(-512 -512)">
 
   <!-- orbit rings -->
   <circle cx="512" cy="512" r="300" fill="none" stroke="#c8a45a" stroke-opacity=".35" stroke-width="14"/>
@@ -46,4 +49,5 @@
   <circle cx="512" cy="512" r="230" fill="url(#glow)"/>
   <path d="M 512 352 L 672 512 L 512 672 L 352 512 Z" fill="#14161c" stroke="url(#gold)" stroke-width="22" stroke-linejoin="round"/>
   <path d="M 512 422 L 602 512 L 512 602 L 422 512 Z" fill="url(#gold)"/>
+  </g>
 </svg>
