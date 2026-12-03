@@ -978,6 +978,148 @@ function handlers.encounter()
 	return rows
 end
 
+-- Supports that would raise the main skill's DPS, tried one at a time the way PoB's gem picker ranks
+-- them (GemSelectControl:CalcOutputWithThisGem). With all five sockets full they replace the support
+-- that adds the least. shortcut: only that one support is tried for replacement, and mana/spirit cost
+-- and attribute requirements are not weighed; try every socket if the advice proves too narrow.
+local function supportInstance(data)
+	return {
+		level = build.skillsTab:ProcessGemLevel(data), quality = build.skillsTab.defaultGemQuality or 0,
+		count = 1, enabled = true, enableGlobal1 = true, enableGlobal2 = true,
+		gemId = data.id, nameSpec = data.name, skillId = data.grantedEffectId, gemData = data,
+	}
+end
+
+-- The main skill's stats as they would be with a suggested support; the build isn't changed.
+function handlers.previewSupport(args)
+	local group = skillGroup(args.group)
+	local data = assert(build.data.gems[args.gemId], "unknown gem")
+	local original, list = group.gemList, { }
+	for i, gem in ipairs(original) do
+		if i ~= tonumber(args.replace) then table.insert(list, gem) end
+	end
+	table.insert(list, supportInstance(data))
+	group.gemList = list
+	local stats
+	local ok, err = pcall(function()
+		local calcs = build.calcsTab.calcs
+		local env = calcs.initEnv(build, "CALCULATOR")
+		calcs.perform(env)
+		stats = pickStats(MAIN_SKILL_STATS, env.player)
+		for _, row in ipairs(pickSkillInfo(env.player)) do table.insert(stats, row) end
+	end)
+	group.gemList = original
+	recalc()
+	assert(ok, err)
+	return { mainSkillStats = stats }
+end
+
+function handlers.supportSuggestions()
+	local index = build.mainSocketGroup
+	local group = build.skillsTab.socketGroupList[index]
+	local skills = group and group.displaySkillList
+	if not (group and group.enabled ~= false and skills and skills[1]) then return { } end
+	local calcFunc = build.calcsTab:GetMiscCalculator()
+	local original = group.gemList
+	local function dpsWith(list)
+		group.gemList = list
+		local out = calcFunc({ mainSocketGroup = index, weaponSet = group.usingSkillSet }, false)
+		return (out.Minion and out.Minion.CombinedDPS) or out.CombinedDPS or out.TotalDPS or 0
+	end
+	local function without(drop)
+		local list = { }
+		for i, gem in ipairs(original) do
+			if i ~= drop then table.insert(list, gem) end
+		end
+		return list
+	end
+	local result
+	local ok, err = pcall(function()
+		local base = dpsWith(original)
+		if base < 1 then return end
+		local supports, weakest, weakestDps = 0, nil, -1
+		for i, gem in ipairs(original) do
+			if isSupport(gem.gemData) then
+				supports = supports + 1
+				local dps = dpsWith(without(i))
+				if dps > weakestDps then weakest, weakestDps = i, dps end
+			end
+		end
+		local replace = supports >= 5 and weakest or nil
+		local kept = without(replace)
+		-- what can't be added: a gem or gem family already in this skill, a lineage gem used elsewhere
+		local taken, families, lineage = { }, { }, { }
+		for _, gem in ipairs(kept) do
+			if gem.gemData then
+				for _, family in ipairs(gem.gemData.grantedEffect.gemFamily or { }) do families[family] = true end
+			end
+		end
+		for _, other in ipairs(build.skillsTab.socketGroupList) do
+			for _, gem in ipairs(other == group and { } or other.gemList) do
+				if gem.gemData then lineage[gem.gemData.name] = true end
+			end
+		end
+		-- a support already in the skill is no suggestion, in any tier, the one being replaced included
+		local function tierless(name) return name:match("^(.-) [IV]+$") or name end
+		for _, gem in ipairs(original) do
+			if gem.gemData then taken[tierless(gem.gemData.name)] = true end
+		end
+		local function allowed(data)
+			local effect = data.grantedEffect
+			if not (effect and effect.support) or effect.fromItem or effect.fromTree or effect.legacy then return false end
+			if taken[tierless(data.name)] or (effect.isLineage and lineage[data.name]) then return false end
+			local first = effect.levels and effect.levels[1]
+			if first and (first.levelRequirement or 0) > build.characterLevel then return false end
+			for _, family in ipairs(effect.gemFamily or { }) do
+				if families[family] then return false end
+			end
+			for _, skill in ipairs(skills) do
+				if calcLib.canGrantedEffectSupportActiveSkill(effect, skill) then return true end
+			end
+			return false
+		end
+		-- tiers of one support ("Ambrosia II", "Ambrosia III") count as one: only the highest usable is tried
+		local tiers, best = { I = 1, II = 2, III = 3, IV = 4, V = 5 }, { }
+		for id, data in pairs(build.data.gems) do
+			if allowed(data) then
+				local base, numeral = data.name:match("^(.-) ([IV]+)$")
+				local key, tier = base or data.name, tiers[numeral] or 0
+				if not best[key] or tier > best[key].tier then best[key] = { id = id, data = data, tier = tier } end
+			end
+		end
+		local candidates = { }
+		for _, candidate in pairs(best) do table.insert(candidates, candidate) end
+		local rows = { }
+		for _, candidate in ipairs(candidates) do
+			local data = candidate.data
+			local list = copyTable(kept, true)
+			table.insert(list, supportInstance(data))
+			local gain = (dpsWith(list) / base - 1) * 100
+			if gain >= 1 then table.insert(rows, { gemId = candidate.id, name = data.name, gain = gain }) end
+		end
+		table.sort(rows, function(a, b) return a.gain > b.gain or (a.gain == b.gain and a.name < b.name) end)
+		while #rows > 3 do table.remove(rows) end
+		if rows[1] then
+			result = {
+				group = index, skill = skills[group.mainActiveSkill or 1].activeEffect.grantedEffect.name,
+				replace = replace and { index = replace, name = original[replace].gemData.name }, rows = rows,
+			}
+		end
+	end)
+	-- put the build's own gems back, whatever happened
+	group.gemList = original
+	recalc()
+	assert(ok, err)
+	return result or { }
+end
+
+-- Put a suggested support in the skill, in place of `replace` when its sockets are full.
+function handlers.applySupport(args)
+	assert(build.data.gems[args.gemId], "unknown gem")
+	if args.replace then handlers.removeGem({ group = args.group, gem = args.replace }) end
+	return handlers.addGem({ group = args.group, gemId = args.gemId })
+end
+
 function handlers.skillDps()
 	local calcFunc = build.calcsTab:GetMiscCalculator()
 	local result = { }

@@ -10,6 +10,7 @@ import { ItemsView, type Equipment } from "./items";
 import { Builds } from "./builds";
 import { renderWarnings } from "./warnings";
 import { scheduleEncounter } from "./encounter";
+import { scheduleSuggestions } from "./suggestions";
 import { renderSurvival, type MaxHit } from "./survival";
 
 type Summary = {
@@ -186,7 +187,7 @@ function renderCharacter(rows: StatRow[]) {
   root.replaceChildren();
 
   const main = el("dl", "char-list");
-  for (const [key, label] of [["Life", "Life"], ["EnergyShield", "Energy shield"], ["Evasion", "Evasion rating"], ["Mana", "Mana"], ["Ward", "Runic ward"]]) {
+  for (const [key, label] of [["Life", "Life"], ["EnergyShield", "Energy shield"], ["Mana", "Mana"], ["Ward", "Runic ward"]]) {
     if (stat(key)) main.append(...helpRow(key, label, value(key)));
   }
   if (stat("Spirit")) {
@@ -205,7 +206,7 @@ function renderCharacter(rows: StatRow[]) {
   root.append(el("h3", "", "Resistances"), res);
 
   const list = el("dl", "char-list");
-  for (const [key, label] of [["Armour", "Armour"], ["TotalEHP", "Effective HP"], ["EffectiveMovementSpeedMod", "Movement speed"]]) {
+  for (const [key, label] of [["Evasion", "Evasion rating"], ["Armour", "Armour"], ["TotalEHP", "Effective HP"], ["EffectiveMovementSpeedMod", "Movement speed"]]) {
     if (stat(key)) list.append(...helpRow(key, label, value(key)));
   }
   if (stat("Str") || stat("Dex") || stat("Int")) {
@@ -267,6 +268,7 @@ function render(s: Summary) {
   renderTreeStats(s.treeStats);
 
   renderWarnings($("warnings"), s.warnings);
+  scheduleSuggestions(call, (advice) => skillsView.setAdvice(advice));
   scheduleEncounter($("encounter"), call);
   renderSurvival($("survival"), s.maxHits);
 

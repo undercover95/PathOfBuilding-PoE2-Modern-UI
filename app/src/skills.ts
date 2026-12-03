@@ -2,7 +2,8 @@
 // All edits go to bridge commands that drive PoB's own SkillsTab controls.
 // Gem icons come from /gem-icons (tools/gem-icons/fetch.mjs); hover text is PoB's own gem tooltip.
 
-import { confirmButton, h, keepOpenOnHover, wheelScrolls } from "./dom";
+import { adviceNodes, type Advice } from "./suggestions";
+import { confirmButton, h, hideExplanation, keepOpenOnHover, wheelScrolls } from "./dom";
 import { colored, stripCodes, tooltipNodes, type TipLine } from "./pobtext";
 
 export type Attr = "str" | "dex" | "int";
@@ -250,25 +251,47 @@ export class SkillsView {
   private previewStats?: StatRow[]; // main skill stats with the item being looked at on the right
   private previewSeq = 0;
 
+  private advice?: Advice | "loading"; // supports worth adding to the main skill
+
+  private compared?: string; // the suggested support whose stats are being shown
+
+  private compare(gemId: string, args: Record<string, unknown>) {
+    this.compared = gemId;
+    hideExplanation();
+    this.draw(); // mark it at once; the numbers follow
+    this.preview(args, "previewSupport");
+  }
+
+  setAdvice(advice?: Advice | "loading") {
+    if (!advice && !this.advice) return;
+    this.advice = advice;
+    if (this.compared) (this.compared = this.previewStats = undefined), this.previewSeq++;
+    hideExplanation(); // the card it belongs to is about to be replaced
+    this.draw();
+  }
+
   /** Show what an unsaved equipment change would do to the main skill; no args clears it. */
-  preview(args?: Record<string, unknown>) {
+  preview(args?: Record<string, unknown>, cmd = "previewStats") {
+    if (cmd === "previewStats") this.compared = undefined;
     const seq = ++this.previewSeq;
     const show = (stats?: StatRow[]) => {
       if (seq !== this.previewSeq || (!stats && !this.previewStats)) return;
       this.previewStats = stats;
+      const focused = document.activeElement?.classList.contains("suggestion");
       this.draw();
+      if (focused) this.root.querySelector<HTMLElement>(".suggestion.selected")?.focus({ preventScroll: true });
       // bring the changes into view, unless the columns are stacked (that would scroll away from the item)
       if (!matchMedia("(max-width: 1000px)").matches) this.root.querySelector(".main-stats .changed")?.scrollIntoView({ block: "nearest" });
     };
     if (!args) return show();
-    this.call("previewStats", args, true)
+    this.call(cmd, args, true)
       .then((r) => show((r as { mainSkillStats: StatRow[] }).mainSkillStats))
       .catch(() => show()); // e.g. half-typed item text; the item panel shows the error
   }
 
   render(groups: SkillGroup[], main: MainSkill, mainStats: StatRow[], minionStats: StatRow[] = []) {
     this.previewSeq++;
-    this.previewStats = undefined; // the build changed; the items panel asks again if still needed
+    this.previewStats = this.compared = undefined; // the build changed; the items panel asks again if still needed
     this.groups = groups;
     this.main = main;
     this.mainStats = mainStats;
@@ -370,6 +393,7 @@ export class SkillsView {
           dps ? h("span", { className: "skill-dps" }, `DPS ${fmt(dps)}`) : null,
         ),
         h("div", { className: "skill-controls" }, sockets, actions),
+        this.adviceBlock(g),
         g.main && this.main ? mainDetail(g, this.main, this.mainStats, this.minionStats, this.call, this.previewStats) : null,
       ),
     );
@@ -378,6 +402,14 @@ export class SkillsView {
       this.call("setMainSkill", { group: g.index });
     };
     return row;
+  }
+
+  private adviceBlock(g: SkillGroup) {
+    if (!g.main || !this.advice) return null;
+    const label = h("span", { className: "card-label" }, "Suggested supports");
+    if (this.advice === "loading") return h("div", { className: "skill-advice" }, label, h("p", { className: "advice-loading muted", role: "status" }, "Looking for better supports…"));
+    const nodes = adviceNodes(this.call, this.advice, this.compared, (gemId, args) => this.compare(gemId, args));
+    return nodes.length ? h("div", { className: "skill-advice" }, label, ...nodes) : null;
   }
 
   /** The card's Edit: the skill gem's level and quality, with on/off and remove for the whole skill. */

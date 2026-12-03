@@ -55,7 +55,8 @@ export function explain(target: HTMLElement, text: string) {
     tip.textContent = text;
     tip.hidden = false;
     const box = target.getBoundingClientRect();
-    tip.style.left = `${box.right + 8}px`;
+    const right = box.right + 8;
+    tip.style.left = `${right + tip.offsetWidth <= innerWidth ? right : Math.max(8, box.left - tip.offsetWidth - 8)}px`;
     tip.style.top = `${Math.max(8, Math.min(box.top, innerHeight - tip.offsetHeight - 8))}px`;
   };
   target.tabIndex = 0;
