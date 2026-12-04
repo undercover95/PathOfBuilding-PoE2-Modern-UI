@@ -24,7 +24,7 @@ export function scheduleSuggestions(call: Call, changed: (advice?: Advice | "loa
 }
 
 /** Suggestion cards for the main skill's card. */
-export function adviceNodes(call: Call, advice: Advice, selected: string | undefined, compare: (gemId: string, args: Record<string, unknown>) => void, peek: (art: HTMLElement, gemId: string, name: string, icon?: string) => void): HTMLElement[] {
+export function adviceNodes(call: Call, advice: Advice, selected: Set<string>, compare: (gemId: string, group: number) => void, peek: (art: HTMLElement, gemId: string, name: string, icon?: string) => void): HTMLElement[] {
   const { rows = [], replace, group } = advice;
   return rows.map((r) => {
     const icon = iconUrl(r.gemId);
@@ -33,7 +33,7 @@ export function adviceNodes(call: Call, advice: Advice, selected: string | undef
     peek(art, r.gemId, r.name, icon); // the gem itself, over its icon
     const card = h(
       "button",
-      { type: "button", className: `suggestion card${r.gemId === selected ? " selected" : ""}`, ariaPressed: String(r.gemId === selected) },
+      { type: "button", className: `suggestion card${selected.has(r.gemId) ? " selected" : ""}`, ariaPressed: String(selected.has(r.gemId)) },
       art,
       title,
       h("b", {}, `+${Math.round(r.gain)}%`),
@@ -48,11 +48,12 @@ export function adviceNodes(call: Call, advice: Advice, selected: string | undef
     // comparing redraws the card, so it waits to see whether a second click follows
     card.onclick = (e) => {
       clearTimeout(pending);
-      if (e.detail === 0) return r.gemId === selected ? apply() : compare(r.gemId, args); // keyboard: press again to apply
-      if (e.detail === 1) pending = window.setTimeout(() => compare(r.gemId, args), 300);
+      if (e.detail === 0) return selected.has(r.gemId) ? apply() : compare(r.gemId, group); // keyboard: press again to apply
+      if (e.detail === 1) pending = window.setTimeout(() => compare(r.gemId, group), 300);
     };
     card.ondblclick = apply;
-    explain(card, `About ${Math.round(r.gain)}% more damage for your main skill. Costs and requirements are not counted. Click to compare, double-click to apply.`);
+    card.dataset.gem = r.gemId;
+    explain(card, `About ${Math.round(r.gain)}% more damage for your main skill. Costs and requirements are not counted. Click to compare (you can pick several), click again to let go, double-click to apply this one.`);
     return card;
   });
 }

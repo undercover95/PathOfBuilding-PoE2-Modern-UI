@@ -254,33 +254,34 @@ export class SkillsView {
 
   private advice?: Advice | "loading"; // supports worth adding to the main skill
 
-  private compared?: string; // the suggested support whose stats are being shown
+  private compared = new Set<string>(); // the suggested supports whose combined stats are being shown
 
-  private compare(gemId: string, args: Record<string, unknown>) {
-    this.compared = gemId;
+  /** A second click on the same support lets go of it. */
+  private compare(gemId: string, group: number) {
+    if (!this.compared.delete(gemId)) this.compared.add(gemId);
     hideExplanation();
     this.draw(); // mark it at once; the numbers follow
-    this.preview(args, "previewSupport");
+    this.preview(this.compared.size ? { group, gemIds: [...this.compared] } : undefined, "previewSupport");
   }
 
   setAdvice(advice?: Advice | "loading") {
     if (!advice && !this.advice) return;
     this.advice = advice;
-    if (this.compared) (this.compared = this.previewStats = undefined), this.previewSeq++;
+    if (this.compared.size) this.compared.clear(), (this.previewStats = undefined), this.previewSeq++;
     hideExplanation(); // the card it belongs to is about to be replaced
     this.draw();
   }
 
   /** Show what an unsaved equipment change would do to the main skill; no args clears it. */
   preview(args?: Record<string, unknown>, cmd = "previewStats") {
-    if (cmd === "previewStats") this.compared = undefined;
+    if (cmd === "previewStats") this.compared.clear();
     const seq = ++this.previewSeq;
     const show = (stats?: StatRow[]) => {
       if (seq !== this.previewSeq || (!stats && !this.previewStats)) return;
       this.previewStats = stats;
-      const focused = document.activeElement?.classList.contains("suggestion");
+      const focused = (document.activeElement as HTMLElement | null)?.dataset.gem;
       this.draw();
-      if (focused) this.root.querySelector<HTMLElement>(".suggestion.selected")?.focus({ preventScroll: true });
+      if (focused) this.root.querySelector<HTMLElement>(`.suggestion[data-gem="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
       // bring the changes into view, unless the columns are stacked (that would scroll away from the item)
       if (!matchMedia("(max-width: 1000px)").matches) this.root.querySelector(".main-stats .changed")?.scrollIntoView({ block: "nearest" });
     };
@@ -293,7 +294,8 @@ export class SkillsView {
   render(groups: SkillGroup[], main: MainSkill, mainStats: StatRow[], minionStats: StatRow[] = [], assumes = "") {
     this.assumes = assumes;
     this.previewSeq++;
-    this.previewStats = this.compared = undefined; // the build changed; the items panel asks again if still needed
+    this.previewStats = undefined;
+    this.compared.clear(); // the build changed; the items panel asks again if still needed
     this.groups = groups;
     this.main = main;
     this.mainStats = mainStats;
@@ -410,7 +412,7 @@ export class SkillsView {
     if (!g.main || !this.advice) return null;
     const label = h("span", { className: "card-label" }, "Suggested supports");
     if (this.advice === "loading") return h("div", { className: "skill-advice" }, label, h("p", { className: "advice-loading muted", role: "status" }, "Looking for better supports…"));
-    const nodes = adviceNodes(this.call, this.advice, this.compared, (gemId, args) => this.compare(gemId, args), (art, gemId, name, icon) => {
+    const nodes = adviceNodes(this.call, this.advice, this.compared, (gemId, group) => this.compare(gemId, group), (art, gemId, name, icon) => {
       this.caption.attach(art, name, { icon, load: () => this.tip(this.catalogTips, gemId, { gemId }) });
       art.addEventListener("mouseenter", hideExplanation); // one card at a time
     });

@@ -1083,15 +1083,37 @@ end
 -- The main skill's stats as they would be with a suggested support; the build isn't changed.
 function handlers.previewSupport(args)
 	local group = skillGroup(args.group)
-	local data = assert(build.data.gems[args.gemId], "unknown gem")
-	local original, list = group.gemList, { }
-	for i, gem in ipairs(original) do
-		if i ~= tonumber(args.replace) then table.insert(list, gem) end
+	local original, list, supports = group.gemList, { }, 0
+	for _, gem in ipairs(original) do
+		table.insert(list, gem)
+		if isSupport(gem.gemData) then supports = supports + 1 end
 	end
-	table.insert(list, supportInstance(data))
-	group.gemList = list
+	local limit, own = math.max(5, supports), #list
+	for _, gemId in ipairs(args.gemIds) do
+		table.insert(list, supportInstance((assert(build.data.gems[gemId], "unknown gem"))))
+		supports = supports + 1
+	end
 	local stats
 	local ok, err = pcall(function()
+		-- with no socket left, the picks push out the skill's own supports, weakest first (as the advice does)
+		local calcFunc = supports > limit and build.calcsTab:GetMiscCalculator()
+		while supports > limit do
+			local drop, best = nil, -1
+			for i = 1, own do
+				if isSupport(list[i].gemData) then
+					local without = copyTable(list, true)
+					table.remove(without, i)
+					group.gemList = without
+					local out = calcFunc({ mainSocketGroup = args.group, weaponSet = group.usingSkillSet }, false)
+					local dps = (out.Minion and out.Minion.CombinedDPS) or out.CombinedDPS or out.TotalDPS or 0
+					if dps > best then drop, best = i, dps end
+				end
+			end
+			if not drop then break end
+			table.remove(list, drop)
+			own, supports = own - 1, supports - 1
+		end
+		group.gemList = list
 		local calcs = build.calcsTab.calcs
 		local env = calcs.initEnv(build, "CALCULATOR")
 		calcs.perform(env)
