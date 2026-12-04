@@ -466,3 +466,9 @@ aside .card:hover, aside .card:focus-visible { border-color: var(--tone, var(--a
 .item-sheet .advisor-by { padding: 5px 8px; }
 button.stat-advice { width: 100%; padding: 10px 12px; gap: 12px; text-align: left; line-height: 1.35; }
 .advisor .suggestion.selected, .advisor .stat-advice.selected { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 22%, var(--panel-2)); }
+.tree-advice { max-height: calc(100% - 20px); overflow-y: auto; }
+.tree-advice .advisor + .advisor { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.stat-advice small { display: block; margin-top: 3px; font-size: 11px; }
+.rune-art { flex: none; width: 36px; height: 36px; }
+.rune-art img { width: 100%; height: 100%; object-fit: contain; }
+.rune-art + span { flex: 1; }

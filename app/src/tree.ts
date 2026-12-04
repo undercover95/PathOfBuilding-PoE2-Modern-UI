@@ -99,7 +99,8 @@ export class TreeView {
   private state?: TreeState;
   private alloc = new Set<number>();
   private hover?: TreeNode;
-  private suggested = new Set<number>(); // a suggested path, ringed in green
+  private suggested = new Set<number>(); // a suggested path: ringed in green, or in red when it is one to remove
+  private weak = false;
   private lastPointer?: MouseEvent;
   private sprites = new Sprites(() => this.redraw());
   // view transform: screen = world * scale + offset (CSS pixels)
@@ -170,8 +171,9 @@ export class TreeView {
     this.fit();
   }
 
-  highlight(ids: number[] = []) {
+  highlight(ids: number[] = [], weak = false) {
     this.suggested = new Set(ids);
+    this.weak = weak;
     this.redraw();
   }
 
@@ -360,7 +362,7 @@ export class TreeView {
       ctx.arc(n.x, n.y, radius, 0, Math.PI * 2);
     }
     ctx.lineWidth = Math.max(14, 3 * px);
-    ctx.strokeStyle = "#7fd17f";
+    ctx.strokeStyle = this.weak ? "#e0605a" : "#7fd17f";
     ctx.stroke();
   }
 
