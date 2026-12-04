@@ -2,13 +2,14 @@
 // with inline editing. Every preview is PoB's own item tooltip (bridge itemTooltip), including its
 // stat comparison, so unsaved edits show their impact on the build before saving.
 
-import { confirmButton, h, keepOpenOnHover, wheelScrolls } from "./dom";
+import { confirmButton, explain, h, keepOpenOnHover, wheelScrolls } from "./dom";
 import { stripCodes, tooltipNodes, type TipLine } from "./pobtext";
 import { itemArtUrl } from "./itemart";
 import { Advisor, gain } from "./advisor";
+import { Popover } from "./skills";
 
 export type EquipSlot = { name: string; label: string; itemId?: number };
-export type Item = { id: number; name: string; base?: string; rarity: string; fits: string[]; equipped: string[]; sockets?: number };
+export type Item = { id: number; name: string; base?: string; rarity: string; fits: string[]; equipped: string[]; sockets?: number; runes?: string[]; runeEffects?: string[] };
 export type Equipment = { slots: EquipSlot[]; items: Item[] };
 type Call = (cmd: string, args?: Record<string, unknown>, quiet?: boolean) => Promise<unknown>;
 type Preview = { lines: TipLine[]; rarity: string; skills?: TipLine[][] }; // skills: granted by the item
@@ -119,7 +120,31 @@ export function toGameText(raw: string) {
   return [`Rarity: ${rarity}`, ...head, "--------", ...props, "--------", ...lines.slice(i)].join("\n");
 }
 
+type Rune = { name: string; label: string; level?: number; limit?: number };
+
+/** A rune's name, and under it what it gives. */
+function runeText(r: Rune) {
+  const note = r.name === "None" || !r.label ? "" : `${r.label}${r.level ? ` (level ${r.level})` : ""}`;
+  return h("span", { className: "rune-text" }, h("b", {}, r.name === "None" ? "Empty socket" : r.name), note ? h("small", {}, note) : null);
+}
+
+/** The item's rune sockets drawn over it, as in game: the rune's art, or an empty hole. */
+function runeSockets(runes: string[], hover?: (hole: HTMLElement, index: number) => void) {
+  return h(
+    "span",
+    { className: `tile-sockets${runes.length > 2 ? " two" : ""}`, ariaHidden: "true" },
+    ...runes.map((name, i) => {
+      const hole = h("span", { className: `rune-socket${name === "None" ? " empty" : ""}` });
+      if (name !== "None")
+        itemArtUrl(name, name, false).then((url) => (url ? hole.append(h("img", { src: url, alt: "", draggable: false })) : hole.append(name.slice(0, 1))));
+      hover?.(hole, i);
+      return hole;
+    }),
+  );
+}
+
 export class ItemsView {
+  private runePicker = new Popover(); // search and list for one rune socket
   private eq: Equipment = { slots: [], items: [] };
   private slot?: string;
   private advisor = new Advisor<StatRow>((by) => this.call("itemSuggestions", { id: this.itemId, slot: this.slot, by }, true), () => this.draw());
@@ -129,7 +154,8 @@ export class ItemsView {
   private tried = new Set<string>();
   private rune?: StatRow;
   private itemId?: number;
-  private editing?: { id: number; lines: string[]; saved: string };
+  // `off`: stats switched off to see their impact (line index → shown text); saving keeps them
+  private editing?: { id: number; lines: string[]; saved: string; off: Map<number, string> };
   private starting?: number; // item whose text is being fetched to edit it
   private previewSeq = 0;
   private previewTimer = 0;
@@ -302,8 +328,8 @@ export class ItemsView {
     const body = h("div", { className: "sheet-body" }, this.versionsColumn(), this.pasting ? this.pasteBox() : this.previewColumn());
     const sheet = h(
       "section",
-      { className: "item-sheet", ariaLabel: "Items for this slot" },
-      h("header", { className: "sheet-head" }, h("strong", {}, this.slotInfo()?.label ?? "Items"), h("span", { className: "spacer" }), tbtn("Close", "close", () => this.close(), "ghost", "Close (Esc)")),
+      { className: "item-sheet", ariaLabel: "Item editor" },
+      h("header", { className: "sheet-head" }, h("strong", {}, ["Item editor", this.slotInfo()?.label].filter(Boolean).join(" · ")), h("span", { className: "spacer" }), tbtn("Close", "close", () => this.close(), "ghost", "Close (Esc)")),
       body,
     );
     // Esc closes the sheet, unless the editor or paste box already used it
@@ -349,7 +375,9 @@ export class ItemsView {
   private tile(s: EquipSlot, big: boolean, oneLine = false) {
     const item = this.eq.items.find((i) => i.id === s.itemId);
     const name = item ? shortName(item) : "";
-    const title = `${s.label}: ${item ? item.name : "empty"}`;
+    const runes = item?.runes ?? [];
+    const held = runes.map((r) => (r === "None" ? "empty" : r)).join(", ");
+    const title = `${s.label}: ${item ? item.name : "empty"}${held ? `. Rune sockets: ${held}` : ""}`;
     const tile = h(
       "button",
       {
@@ -368,6 +396,15 @@ export class ItemsView {
             ? h("span", { className: "tile-name" }, name, item.base && item.base !== name ? h("span", { className: "tile-base" }, item.base) : null)
             : h("span", { className: "tile-glyph" }, glyph(name)),
     );
+    // a socket under the pointer shows its rune instead of the item's card
+    const effects = item?.runeEffects ?? [];
+    const socketHover = (hole: HTMLElement, i: number) => {
+      explain(hole, runeText({ name: runes[i], label: effects[i] ?? "" }));
+      hole.removeAttribute("tabindex"); // inside the tile's button; its label lists the runes
+      hole.addEventListener("mouseenter", () => this.hideHover());
+      hole.addEventListener("mouseleave", (e) => tile.contains(e.relatedTarget as Node | null) && tile.dispatchEvent(new MouseEvent("mouseenter")));
+    };
+    if (runes.length) tile.append(runeSockets(runes, socketHover));
     if (item) {
       // the item's picture replaces the text once it has loaded (on demand, cached by itemart.ts)
       itemArtUrl(shortName(item), item.base, item.rarity === "UNIQUE" || item.rarity === "RELIC").then((url) => {
@@ -448,9 +485,11 @@ export class ItemsView {
         chip.classList.add("has-art");
       });
       this.attachHover(chip, item.id, this.slot, compareTo, compareTo ? label.get(compareTo) : undefined);
-      const equip = !here && this.slot ? tbtn("", "swap", () => this.run("equipItem", { slot: this.slot, id: item.id }), "icon-only version-equip", "Equip") : null;
+      const equip = !here && this.slot ? tbtn("Equip", "swap", () => this.run("equipItem", { slot: this.slot, id: item.id }), "version-equip", "Equip") : null;
       equip?.setAttribute("aria-label", `Equip ${item.name}`);
-      col.append(h("div", { className: "version-row card" }, chip, equip));
+      const remove = tbtn("", "trash", () => this.run("deleteItem", { id: item.id }), "icon-only version-remove", "Delete");
+      remove.setAttribute("aria-label", `Delete ${item.name}`);
+      col.append(h("div", { className: "version-row card" }, chip, equip, remove));
     }
     col.append(
       h(
@@ -525,15 +564,27 @@ export class ItemsView {
         editing.lines.splice(flag < 0 ? editing.lines.length : flag, 0, mod);
         changed();
       });
+      const toggle = (i: number, checked: boolean, shown: string) => {
+        const box = h("input", { type: "checkbox", className: "tip-toggle", checked, title: checked ? "Switch off to see what this stat gives" : "Switch back on", ariaLabel: `Use ${shown}` });
+        box.onchange = () => {
+          if (box.checked) editing.off.delete(i);
+          else editing.off.set(i, shown);
+          status.textContent = "";
+          changed();
+        };
+        return box;
+      };
       const editInCard = (lines: TipLine[], focused?: Focused) => {
         const mods = editing.lines.findIndex((l) => l.startsWith("Implicits:")) + 1;
         if (!mods) return;
         const used = new Set<number>();
         lines.forEach((tip, n) => {
           const shown = stripCodes(tip.text ?? "");
-          const i = editing.lines.findIndex((l, j) => j >= mods && !used.has(j) && !!l && modKey(l) === modKey(shown));
+          const i = editing.lines.findIndex((l, j) => j >= mods && !used.has(j) && !editing.off.has(j) && !!l && modKey(l) === modKey(shown));
           if (i < 0 || tip.title || tip.sep) return;
           used.add(i);
+          // PoB rebuilds these from the socketed runes, so editing or blanking one has no effect
+          if (editing.lines[i].includes("{rune}")) return;
           let tags = editing.lines[i].match(/^(\{[^}]*\})*/)![0];
           let value = editing.lines[i].slice(tags.length);
           // a rolled range: edit the number PoB shows, which then replaces the range
@@ -571,18 +622,32 @@ export class ItemsView {
           };
           // an empty line is ignored by PoB, so removing a stat keeps the other line numbers stable
           const remove = h("button", { type: "button", className: "tip-remove", textContent: "✕", title: "Remove this stat", ariaLabel: `Remove ${value}`, onclick: () => ((editing.lines[i] = ""), ((card.children[n] as HTMLElement).hidden = true), (status.textContent = ""), changed()) });
+          const on = toggle(i, true, input.value);
           card.children[n].classList.add("tip-stat");
-          card.children[n].replaceChildren(input, remove);
+          (card.children[n] as HTMLElement).dataset.line = String(i);
+          card.children[n].replaceChildren(on, input, remove);
           if (focused?.line !== input.dataset.line) return;
           if (focused.draft !== undefined) (input.value = focused.draft), mark();
           input.focus();
           input.setSelectionRange(focused.caret, focused.caret);
         });
         card.append(adder);
+        // PoB's preview leaves out the switched-off stats: list them where they were
+        for (const [i, shown] of [...editing.off].sort(([a], [b]) => a - b)) {
+          const remove = h("button", { type: "button", className: "tip-remove", textContent: "✕", title: "Remove this stat", ariaLabel: `Remove ${shown}`, onclick: () => ((editing.lines[i] = ""), editing.off.delete(i), row.remove(), changed()) });
+          const row: HTMLElement = h("div", { className: "tip-stat off" }, toggle(i, false, shown), h("span", { className: "tip-off-text" }, shown), remove);
+          row.dataset.line = String(i);
+          const stats = [...card.querySelectorAll<HTMLElement>(":scope > .tip-stat")];
+          const next = stats.find((s) => Number(s.dataset.line) > i);
+          if (next) next.before(row);
+          else (stats[stats.length - 1] ?? adder.previousElementSibling)?.after(row);
+          if (!row.isConnected) adder.before(row);
+        }
       };
       const changed = (): void => {
         this.syncDirty();
-        this.schedulePreview(card, status, item.id, editing.lines.join("\n"), editInCard);
+        // switched-off stats are blanked for the preview only
+        this.schedulePreview(card, status, item.id, editing.lines.map((l, i) => (editing.off.has(i) ? "" : l)).join("\n"), editInCard);
       };
       const text = () => editing.lines.join("\n");
       const cancel = () => ((this.editing = undefined), this.draw());
@@ -607,7 +672,8 @@ export class ItemsView {
           h("p", { className: "dirty-warning", role: "alert", hidden: true }, "Unsaved changes. Save or cancel them before equipping."),
         ),
         status,
-        h("p", { className: "edit-hint small" }, "✎ Click a boxed stat to edit its number. ↑/↓ change it by 1 (Shift: 10)."),
+        item.sockets ? this.socketRows(editing, status, changed) : "",
+        h("p", { className: "edit-hint small" }, "✎ Click a boxed stat to edit its number. ↑/↓ change it by 1 (Shift: 10). Untick a stat to see what it gives; saving keeps it."),
         card,
       );
       changed();
@@ -644,6 +710,82 @@ export class ItemsView {
     return col;
   }
 
+  /** A picker per rune socket. A change rewrites the edited text, so it is previewed and saved like any edit. */
+  private socketRows(editing: { lines: string[]; off: Map<number, string> }, status: HTMLElement, changed: () => void) {
+    const box = h("div", { className: "socket-rows", role: "group", ariaLabel: "Rune sockets" });
+    const text = () => editing.lines.join(String.fromCharCode(10));
+    type Options = { sockets: string[]; runes: Rune[] };
+    const choose = (socket: number, rune: string) => {
+      this.runePicker.close();
+      for (const b of box.querySelectorAll("button")) b.disabled = true;
+      this.call("setRune", { text: text(), socket: socket + 1, rune }, true)
+        .then((next) => {
+          editing.lines = String(next).trimEnd().split(String.fromCharCode(10));
+          editing.off.clear(); // line numbers have moved
+          changed();
+        })
+        .catch((e) => ((status.textContent = errorText(e)), status.classList.add("error")))
+        .finally(() => fill(socket));
+    };
+    const fill = (focus?: number) =>
+      this.call("socketOptions", { text: text() }, true)
+        .then((r) => {
+          const { sockets, runes } = r as Options;
+          this.runePicker.close();
+          box.replaceChildren(
+            ...(Array.isArray(sockets) ? sockets : []).map((held, i) => {
+              const button = h("button", { type: "button", className: "rune-pick", ariaHasPopup: "listbox", ariaLabel: `Rune socket ${i + 1}: ${held === "None" ? "empty" : held}` },
+                runeText(runes.find((x) => x.name === held) ?? { name: held, label: "" }), h("span", { ariaHidden: "true" }, "▾"));
+              button.onclick = () => this.openRunes(button, runes, held, (name) => sockets.filter((s, j) => j !== i && s === name).length, (name) => choose(i, name));
+              return h("div", { className: "socket-row" }, runeSockets([held]), button);
+            }),
+          );
+          if (focus !== undefined) box.querySelectorAll("button")[focus]?.focus({ preventScroll: true });
+        })
+        .catch((e) => ((status.textContent = errorText(e)), status.classList.add("error")));
+    fill();
+    return box;
+  }
+
+  /** The runes that fit a socket, with a search box; arrows and Enter work as in the gem search. */
+  private openRunes(anchor: HTMLElement, runes: Rune[], held: string, used: (name: string) => number, pick: (name: string) => void) {
+    const input = h("input", { type: "search", placeholder: "Rune name or effect (fire, life…)", ariaLabel: "Search runes and soul cores" });
+    const list = h("ul", { className: "gem-results rune-results", role: "listbox" });
+    const full = (r: Rune) => !!r.limit && used(r.name) >= r.limit;
+    let results: Rune[] = [];
+    let rows: HTMLLIElement[] = [];
+    let active = 0;
+    const mark = () => rows.forEach((li, i) => (li.classList.toggle("active", i === active), li.setAttribute("aria-selected", String(i === active))));
+    const choose = (r?: Rune) => r && !full(r) && pick(r.name);
+    const update = () => {
+      const words = input.value.toLowerCase().split(/s+/).filter(Boolean);
+      results = runes.filter((r) => words.every((w) => `${r.name === "None" ? "empty socket" : r.name} ${r.label}`.toLowerCase().includes(w)));
+      active = Math.max(0, input.value ? 0 : results.findIndex((r) => r.name === held));
+      rows = results.map((r) => {
+        const art = h("span", { className: "rune-art" });
+        if (r.name === "None") art.append(h("span", { className: "rune-socket empty" }));
+        else itemArtUrl(r.name, r.name, false).then((url) => url && art.append(h("img", { src: url, alt: "", draggable: false, loading: "lazy" })));
+        const li = h("li", { role: "option", className: full(r) ? "full" : "", ariaDisabled: String(full(r)), onmousedown: (e: MouseEvent) => (e.preventDefault(), choose(r)) }, art, runeText(r));
+        return li;
+      });
+      list.replaceChildren(...(rows.length ? rows : [h("li", { className: "muted" }, "No matching runes")]));
+      mark();
+    };
+    input.oninput = update;
+    input.onkeydown = (e) => {
+      if (e.key === "Enter") return e.preventDefault(), void choose(results[active]);
+      if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || !rows.length) return;
+      e.preventDefault();
+      active = (active + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length;
+      mark();
+      rows[active].scrollIntoView({ block: "nearest" });
+    };
+    update();
+    this.runePicker.open(anchor, input, list);
+    input.focus();
+    rows[active]?.scrollIntoView({ block: "center" });
+  }
+
   /** The card's "add stat" row: pick from the affixes that can roll on this base. */
   private statAdder(id: number, add: (mod: string) => void) {
     const select = h("select", { ariaLabel: "New stat" }, h("option", { value: "" }, "Choose a stat…"));
@@ -678,10 +820,11 @@ export class ItemsView {
   /** Unsaved edits block equipping (it would leave them behind): disable the buttons and say why. */
   private syncDirty() {
     const dirty = !!this.editing && this.editing.lines.join(String.fromCharCode(10)) !== this.editing.saved;
-    for (const button of this.root.querySelectorAll<HTMLButtonElement>(".version-equip")) {
+    for (const button of this.root.querySelectorAll<HTMLButtonElement>(".version-equip, .version-remove")) {
       button.disabled = dirty;
       const what = `Equip: put this item in ${this.slotInfo()?.label ?? "this slot"}, replacing the equipped one`;
-      button.title = dirty ? `${what}. Save or cancel your changes first.` : what;
+      const title = button.classList.contains("version-remove") ? "Delete" : what;
+      button.title = dirty ? `${title}. Save or cancel your changes first.` : title;
     }
     const warning = this.root.querySelector<HTMLElement>(".dirty-warning");
     if (warning) warning.hidden = !dirty;
@@ -694,7 +837,7 @@ export class ItemsView {
       const text = (await this.call("itemText", { id }, true)) as string;
       if (this.itemId !== id) return; // another item was clicked meanwhile
       const saved = text.replace(/\n+$/, "");
-      this.editing = { id, lines: saved.split("\n"), saved };
+      this.editing = { id, lines: saved.split("\n"), saved, off: new Map() };
     } catch {
       /* status bar shows the error */
     }

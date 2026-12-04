@@ -313,7 +313,16 @@ local function summary()
 				if itemsTab:IsItemValidForSlot(item, slot.name) then table.insert(fits, slot.name) end
 				if slot.itemId == id then table.insert(equipped, slot.name) end
 			end
-			table.insert(items, { id = id, name = item.name, base = item.baseName, rarity = item.rarity, fits = fits, equipped = equipped, sockets = item.itemSocketCount })
+			local runes = { } -- what each rune socket holds, "None" when empty
+			local effects, known = { }, { }
+			if (item.itemSocketCount or 0) > 0 then
+				for _, rune in ipairs(itemsTab:GetValidRunesForItem(item)) do known[rune.name] = table.concat(rune.lines, "\n") end
+			end
+			for i = 1, item.itemSocketCount or 0 do
+				runes[i] = item.runes[i] or "None"
+				effects[i] = runes[i] ~= "None" and known[runes[i]] or ""
+			end
+			table.insert(items, { id = id, name = item.name, base = item.baseName, rarity = item.rarity, fits = fits, equipped = equipped, sockets = item.itemSocketCount, runes = runes[1] and runes or nil, runeEffects = effects[1] and effects or nil })
 		end
 	end
 
@@ -655,6 +664,33 @@ function affixOptions(item)
 	end
 	table.sort(options, function(a, b) return (a.key:gsub("[^%a ]", "")) < (b.key:gsub("[^%a ]", "")) end)
 	return options
+end
+
+-- The rune sockets of the item in `text` (the editor's unsaved item) and what can go in them.
+function handlers.socketOptions(args)
+	local item = parseItem(args.text)
+	local sockets, runes = { }, { }
+	for i = 1, item.itemSocketCount or 0 do sockets[i] = item.runes[i] or "None" end
+	for _, rune in ipairs(build.itemsTab:GetValidRunesForItem(item)) do
+		table.insert(runes, { name = rune.name, label = rune.label, level = rune.req, limit = tonumber(rune.limit) })
+	end
+	return { sockets = sockets, runes = runes }
+end
+
+-- The same item text with another rune or soul core in one socket; PoB rewrites the stats it gives.
+function handlers.setRune(args)
+	local item = parseItem(args.text)
+	local socket = tonumber(args.socket)
+	assert(socket and socket >= 1 and socket <= (item.itemSocketCount or 0), "no such socket")
+	local valid = false
+	for _, rune in ipairs(build.itemsTab:GetValidRunesForItem(item)) do
+		valid = valid or rune.name == args.rune
+	end
+	assert(valid, "that can't go in this item")
+	item.runes[socket] = args.rune
+	item:UpdateRunes()
+	item:BuildAndParseRaw()
+	return item:BuildRaw()
 end
 
 function handlers.affixOptions(args)
@@ -1089,13 +1125,19 @@ function handlers.previewSupport(args)
 		if isSupport(gem.gemData) then supports = supports + 1 end
 	end
 	local limit, own = math.max(5, supports), #list
+	-- the first socket freed is the one the cards name, so one pick previews what applying it does
+	local replace = tonumber(args.replace)
+	if replace and list[replace] then
+		table.remove(list, replace)
+		own, supports = own - 1, supports - 1
+	end
 	for _, gemId in ipairs(args.gemIds) do
 		table.insert(list, supportInstance((assert(build.data.gems[gemId], "unknown gem"))))
 		supports = supports + 1
 	end
 	local stats
 	local ok, err = pcall(function()
-		-- with no socket left, the picks push out the skill's own supports, weakest first (as the advice does)
+		-- further picks with no socket left push out more of the skill's own supports, weakest first
 		local calcFunc = supports > limit and build.calcsTab:GetMiscCalculator()
 		while supports > limit do
 			local drop, best = nil, -1

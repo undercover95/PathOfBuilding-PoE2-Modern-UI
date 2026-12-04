@@ -244,7 +244,7 @@ function renderTreeStats(rows: StatRow[]) {
   root.replaceChildren(
     ...(rows.length
       ? [
-        el("h3", "", "From the tree"),
+        el("h3", "", "Stats from the tree"),
         ...rows.map((r) =>
           Object.assign(el("div", "stat", el("span", "muted small", stripCodes(r.label).replace(/:\s*$/, "")), el("strong", "", colored(r.value))), { title: CHARACTER_HELP[r.key] ?? "" }),
         ),

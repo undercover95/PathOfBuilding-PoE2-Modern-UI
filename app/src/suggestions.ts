@@ -24,7 +24,7 @@ export function scheduleSuggestions(call: Call, changed: (advice?: Advice | "loa
 }
 
 /** Suggestion cards for the main skill's card. */
-export function adviceNodes(call: Call, advice: Advice, selected: Set<string>, compare: (gemId: string, group: number) => void, peek: (art: HTMLElement, gemId: string, name: string, icon?: string) => void): HTMLElement[] {
+export function adviceNodes(call: Call, advice: Advice, selected: Set<string>, compare: (gemId: string, group: number, replace?: number) => void, peek: (art: HTMLElement, gemId: string, name: string, icon?: string) => void): HTMLElement[] {
   const { rows = [], replace, group } = advice;
   return rows.map((r) => {
     const icon = iconUrl(r.gemId);
@@ -48,12 +48,12 @@ export function adviceNodes(call: Call, advice: Advice, selected: Set<string>, c
     // comparing redraws the card, so it waits to see whether a second click follows
     card.onclick = (e) => {
       clearTimeout(pending);
-      if (e.detail === 0) return selected.has(r.gemId) ? apply() : compare(r.gemId, group); // keyboard: press again to apply
-      if (e.detail === 1) pending = window.setTimeout(() => compare(r.gemId, group), 300);
+      if (e.detail === 0) return e.shiftKey ? apply() : compare(r.gemId, group, replace?.index); // keyboard: Shift+Enter applies
+      if (e.detail === 1) pending = window.setTimeout(() => compare(r.gemId, group, replace?.index), 300);
     };
     card.ondblclick = apply;
     card.dataset.gem = r.gemId;
-    explain(card, `About ${Math.round(r.gain)}% more damage for your main skill. Costs and requirements are not counted. Click to compare (you can pick several), click again to let go, double-click to apply this one.`);
+    explain(card, `About ${Math.round(r.gain)}% more damage for your main skill. Costs and requirements are not counted. Click to compare (you can pick several), click again to let go, double-click (or Shift+Enter) to apply this one.`);
     return card;
   });
 }

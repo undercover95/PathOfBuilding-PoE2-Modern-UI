@@ -50,9 +50,9 @@ document.body.append(tip);
 
 export const hideExplanation = () => void (tip.hidden = true);
 
-export function explain(target: HTMLElement, text: string) {
+export function explain(target: HTMLElement, text: string | Node) {
   const show = () => {
-    tip.textContent = text;
+    tip.replaceChildren(text);
     tip.hidden = false;
     const box = target.getBoundingClientRect();
     const right = box.right + 8;

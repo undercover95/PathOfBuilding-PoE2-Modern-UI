@@ -52,6 +52,10 @@ export type MainSkill = {
 type CatalogGem = { id: string; name: string; support: boolean; attr?: Attr; type?: string; tags?: string; maxLevel?: number; lineage?: boolean };
 type Call = (cmd: string, args?: Record<string, unknown>, quiet?: boolean) => Promise<unknown>;
 
+// the skill search's subsections, by PoB's gem type; supports stay one list
+const SKILL_SECTIONS = ["Attacks", "Spells", "Buffs", "Minions", "Other"];
+const section = (type?: string) => (type === "Attack" ? 0 : type === "Spell" ? 1 : type === "Buff" || type === "Banner" ? 2 : type === "Minion" ? 3 : 4);
+
 const fmt = (n: number) => (n >= 100 ? Math.round(n).toLocaleString() : n.toFixed(1));
 
 /** Two-letter glyph for a gem tile/socket in place of game art: "Fire Attunement" -> "FA", "Pierce I" -> "PI". */
@@ -172,7 +176,7 @@ class Caption {
 }
 
 /** One floating panel at a time (gem editor or gem search); closes on outside click or Escape. */
-class Popover {
+export class Popover {
   readonly el = h("div", { className: "popover", hidden: true });
   constructor() {
     document.body.append(this.el);
@@ -257,11 +261,18 @@ export class SkillsView {
   private compared = new Set<string>(); // the suggested supports whose combined stats are being shown
 
   /** A second click on the same support lets go of it. */
-  private compare(gemId: string, group: number) {
+  private compare(gemId: string, group: number, replace?: number) {
     if (!this.compared.delete(gemId)) this.compared.add(gemId);
     hideExplanation();
+    const focused = (document.activeElement as HTMLElement | null)?.dataset.gem;
     this.draw(); // mark it at once; the numbers follow
-    this.preview(this.compared.size ? { group, gemIds: [...this.compared] } : undefined, "previewSupport");
+    this.focusSuggestion(focused);
+    this.preview(this.compared.size ? { group, replace, gemIds: [...this.compared] } : undefined, "previewSupport");
+  }
+
+  /** Redrawing replaces the cards; keep the keyboard on the one it was on. */
+  private focusSuggestion(gemId?: string) {
+    if (gemId) this.root.querySelector<HTMLElement>(`.suggestion[data-gem="${CSS.escape(gemId)}"]`)?.focus({ preventScroll: true });
   }
 
   setAdvice(advice?: Advice | "loading") {
@@ -281,7 +292,7 @@ export class SkillsView {
       this.previewStats = stats;
       const focused = (document.activeElement as HTMLElement | null)?.dataset.gem;
       this.draw();
-      if (focused) this.root.querySelector<HTMLElement>(`.suggestion[data-gem="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+      this.focusSuggestion(focused);
       // bring the changes into view, unless the columns are stacked (that would scroll away from the item)
       if (!matchMedia("(max-width: 1000px)").matches) this.root.querySelector(".main-stats .changed")?.scrollIntoView({ block: "nearest" });
     };
@@ -352,6 +363,8 @@ export class SkillsView {
     for (const gem of supports) {
       const s = h("button", { type: "button", className: `socket ${gem.attr ?? ""}${gem.enabled ? "" : " off"}${gem.error ? " error" : ""}`, ariaLabel: gem.name }, gemFace(gem.gemId, gem.name));
       this.captionFor(s, gem, g);
+      // the support the suggestions would push out; lit while one of them is hovered (styles.css)
+      if (g.main && typeof this.advice === "object" && this.advice.replace?.index === gem.index) s.classList.add("to-replace");
       s.onclick = () => this.openGem(s, g, gem);
       sockets.append(s);
     }
@@ -412,7 +425,7 @@ export class SkillsView {
     if (!g.main || !this.advice) return null;
     const label = h("span", { className: "card-label" }, "Suggested supports");
     if (this.advice === "loading") return h("div", { className: "skill-advice" }, label, h("p", { className: "advice-loading muted", role: "status" }, "Looking for better supports…"));
-    const nodes = adviceNodes(this.call, this.advice, this.compared, (gemId, group) => this.compare(gemId, group), (art, gemId, name, icon) => {
+    const nodes = adviceNodes(this.call, this.advice, this.compared, (gemId, group, replace) => this.compare(gemId, group, replace), (art, gemId, name, icon) => {
       this.caption.attach(art, name, { icon, load: () => this.tip(this.catalogTips, gemId, { gemId }) });
       art.addEventListener("mouseenter", hideExplanation); // one card at a time
     });
@@ -491,6 +504,7 @@ export class SkillsView {
     const list = h("ul", { className: "gem-results", role: "listbox" });
     let results: CatalogGem[] = [];
     let active = 0;
+    let rows: HTMLLIElement[] = []; // the options, without the subsection headings
     const choose = (gem?: CatalogGem) => {
       if (!gem) return;
       this.popover.close();
@@ -505,22 +519,29 @@ export class SkillsView {
           const hay = `${g.name} ${g.tags ?? ""}`.toLowerCase();
           const initials = g.name.split(/\s+/).map((w) => w[0]).join("").toLowerCase();
           return words.every((w) => hay.includes(w)) || initials.startsWith(q.replace(/\s/g, ""));
-        })
-        .slice(0, 60);
+        });
+      // every skill is listed, or the later subsections would be cut off
+      if (supports) results = results.slice(0, 60);
+      else results.sort((a, b) => section(a.type) - section(b.type)); // stable: names stay in order
       active = 0;
-      list.replaceChildren(
-        ...results.map((g, i) => {
+      rows = results.map((g, i) => {
           const icon = iconUrl(g.id);
           const li = h(
             "li",
             { role: "option", className: i === active ? "active" : "", onmousedown: (e: MouseEvent) => (e.preventDefault(), choose(g)) },
-            icon ? h("img", { src: icon, alt: "", className: "result-icon" }) : h("span", { className: `dot ${g.attr ?? ""}` }),
+            icon ? h("img", { src: icon, alt: "", className: "result-icon", loading: "lazy" }) : h("span", { className: `dot ${g.attr ?? ""}` }),
             h("span", { className: "gem-name" }, g.name, g.lineage ? h("span", { className: "lineage" }, " Lineage") : null),
             h("span", { className: "muted small gem-tags" }, g.tags ?? ""),
           );
           li.setAttribute("aria-selected", String(i === active));
           this.caption.attach(li, g.name, { icon, beside: this.popover.el, load: () => this.tip(this.catalogTips, g.id, { gemId: g.id }) });
           return li;
+      });
+      list.replaceChildren(
+        ...rows.flatMap((li, i) => {
+          const at = section(results[i].type);
+          const first = !supports && (i === 0 || section(results[i - 1].type) !== at);
+          return first ? [h("li", { className: "gem-section card-label", role: "presentation" }, SKILL_SECTIONS[at]), li] : [li];
         }),
       );
       if (!results.length) list.append(h("li", { className: "muted" }, "No matching gems"));
@@ -528,11 +549,11 @@ export class SkillsView {
     const move = (d: number) => {
       if (!results.length) return;
       active = (active + d + results.length) % results.length;
-      [...list.children].forEach((li, i) => {
+      rows.forEach((li, i) => {
         li.classList.toggle("active", i === active);
         li.setAttribute("aria-selected", String(i === active));
       });
-      list.children[active]?.scrollIntoView({ block: "nearest" });
+      rows[active]?.scrollIntoView({ block: "nearest" });
     };
     input.oninput = update;
     input.onkeydown = (e) => {

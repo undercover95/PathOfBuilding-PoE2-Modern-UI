@@ -202,6 +202,7 @@ aside .card:hover, aside .card:focus-visible { border-color: var(--tone, var(--a
 .socket.empty { background: #101013; color: #6f6658; font-size: 18px; border-style: solid; }
 .socket.empty:hover { color: var(--accent); }
 .socket.error { border-color: var(--danger); }
+.skill-body:has(.suggestion:is(:hover, :focus-visible)) .socket.to-replace { border-color: var(--danger); box-shadow: 0 0 0 3px var(--danger), 0 0 12px var(--danger); }
 .skill-tile:hover, .socket:hover { border-color: var(--accent); }
 /* gem slots on the left, the skill's buttons stacked on the right */
 .skill-controls { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -241,6 +242,7 @@ aside .card:hover, aside .card:focus-visible { border-color: var(--tone, var(--a
 .popover > input[type=search] { position: sticky; top: 0; z-index: 1; box-shadow: 0 -12px 0 var(--panel), 0 6px 0 var(--panel); }
 .gem-results li { scroll-margin-top: 48px; } /* arrow keys must not park a row under the box */
 .gem-results li.active, .gem-results li:hover { background: var(--panel-2); }
+.gem-results li.gem-section { display: block; padding: 10px 6px 4px; cursor: default; background: none; }
 .gem-tags { grid-column: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lineage { color: var(--unique); font-size: 11px; }
 
@@ -310,6 +312,26 @@ aside .card:hover, aside .card:focus-visible { border-color: var(--tone, var(--a
 .doll-other { display: grid; gap: 4px; justify-items: center; }
 .gear-tile { position: relative; display: grid; place-items: center; padding: 4px; overflow: hidden; border-radius: 4px; border: 1px solid #3a362e; background: #18171b; text-align: center; line-height: 1.2; }
 .gear-tile:hover { border-color: var(--accent); }
+.tile-sockets { position: absolute; inset: 0; z-index: 1; display: grid; place-content: center; gap: 3px; pointer-events: none; }
+.gear-tile .rune-socket { pointer-events: auto; }
+.tile-sockets.two { grid-template-columns: repeat(2, auto); }
+.rune-socket { display: grid; place-items: center; width: calc(var(--u) * .56); height: calc(var(--u) * .56); border-radius: 50%; border: 2px solid #8a7a55; background: radial-gradient(circle, #2a2620, #08070a); box-shadow: 0 1px 4px #000c; font-size: 10px; color: var(--text); }
+.rune-socket.empty { border-color: #5b5547; background: radial-gradient(circle, #000 45%, #26231d); }
+.rune-socket img { width: 100%; height: 100%; object-fit: contain; }
+.socket-rows { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.socket-row { display: flex; align-items: center; gap: 8px; }
+.socket-row .tile-sockets { position: static; flex: none; }
+.socket-row .rune-socket { width: 30px; height: 30px; }
+.rune-pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 10px; text-align: left; }
+.rune-text { white-space: pre-line; flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.3; }
+.rune-text b { display: block; color: var(--accent); font-weight: 600; }
+/* the colour PoB gives rune stats on the item card */
+.rune-text small { display: block; margin-top: 2px; font-size: 13px; color: #b8daf1; }
+.gem-results.rune-results li { grid-template-columns: 32px minmax(0, 1fr); align-items: center; }
+.rune-results .rune-art { width: 32px; height: 32px; }
+.rune-results .rune-art .rune-socket { width: 30px; height: 30px; box-sizing: border-box; }
+.gem-results.rune-results li.full { opacity: .45; cursor: default; }
+
 .gear-tile.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), inset 0 0 12px rgba(200, 164, 90, .25); }
 .gear-tile.empty { background: #111014; }
 .gear-tile.normal { background: #1c1c1f; }
@@ -335,8 +357,12 @@ aside .card:hover, aside .card:focus-visible { border-color: var(--tone, var(--a
 .version-row:hover { border-color: var(--accent); }
 .version-row:has(.version-btn.on) { --tone: var(--accent); border-color: var(--accent); }
 .version-row .version-btn, .version-row .version-btn.on { flex: 1; background: transparent; border: 0; box-shadow: none; }
-.version-equip { flex: none; margin-right: 6px; padding: 4px 6px; background: transparent; border: 1px solid var(--accent); color: var(--accent); }
+.version-equip.tbtn { flex: none; margin-right: 6px; padding: 4px 6px; gap: 0; font-size: 10px; line-height: 15px; background: transparent; border: 1px solid var(--accent); color: var(--accent); }
+/* the word replaces the icon, so the button stays its old size */
+.version-equip svg { display: none; }
 .version-equip:hover { background: var(--accent); color: #111; }
+.version-remove { flex: none; margin-right: 6px; padding: 4px 6px; background: transparent; border: 1px solid var(--danger); color: var(--danger); }
+.version-remove.tbtn:hover { color: var(--danger); border-color: var(--danger); background: rgba(255, 107, 107, .15); }
 .sheet-body .item-panel { grid-template-columns: minmax(0, 1fr); }
 /* a narrow items column: versions above the item instead of beside it */
 @container (max-width: 480px) {
@@ -363,7 +389,7 @@ aside .card:hover, aside .card:focus-visible { border-color: var(--tone, var(--a
 .dirty-warning { flex-basis: 100%; display: flex; align-items: center; gap: 10px; margin: 2px 0 0; padding: 8px 10px; font-size: 12px; font-weight: 600; color: #ffd27a; background: rgba(255, 176, 32, .16); border: 1px solid #c98a1c; border-left-width: 4px; border-radius: 6px; }
 .dirty-warning::before { content: "⚠"; font-size: 18px; line-height: 1; }
 .dirty-warning[hidden] { display: none; }
-.version-equip:disabled, .version-equip:disabled:hover { background: transparent; color: var(--muted); border-color: var(--border); }
+.version-equip:disabled, .version-equip:disabled:hover, .version-remove:disabled, .version-remove:disabled:hover { background: transparent; color: var(--muted); border-color: var(--border); }
 .tgroup { display: flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
 .tgroup .tbtn { border: 0; border-radius: 0; background: transparent; }
 .tgroup .tbtn + .tbtn { border-left: 1px solid var(--border); }
@@ -399,6 +425,9 @@ aside .card:hover, aside .card:focus-visible { border-color: var(--tone, var(--a
 .tip-edit-line { display: block; flex: 1; min-width: 0; field-sizing: content; resize: none; padding: 0 2px; font: inherit; text-align: center; cursor: text; background: rgba(255, 255, 255, .05); border: 1px dashed #55503f; border-radius: 4px; }
 .edit-hint { margin: 0; color: var(--accent); }
 .tip-stat { margin-top: 2px; }
+.tip-toggle { flex: none; margin: 0 4px 0 0; accent-color: var(--accent); cursor: pointer; }
+.tip-stat.off { display: flex; align-items: center; }
+.tip-off-text { flex: 1; min-width: 0; text-align: center; text-decoration: line-through; color: var(--muted); }
 .item-card .tip-edit-line:hover { border: 1px solid var(--accent); background: rgba(200, 164, 90, .12); }
 .tip-edit-line:focus { border-color: var(--accent); outline: none; }
 .item-card .tip-edit-line[aria-invalid="true"] { border: 1px solid var(--danger); }
