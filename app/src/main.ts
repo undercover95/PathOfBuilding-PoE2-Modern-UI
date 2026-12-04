@@ -253,7 +253,7 @@ function drawPassives() {
 
 /** Pointing at a path shows it on the tree; a double-click (or Enter twice) allocates it. */
 function passiveCard(row: PassiveRow) {
-  const card = h("button", { type: "button", className: "suggestion card" }, h("strong", {}, row.name), gain(row), h("span", { className: "muted" }, `${row.points} point${row.points === 1 ? "" : "s"} · double-click to take`));
+  const card = h("button", { type: "button", className: `suggestion card${picked === row ? " selected" : ""}`, ariaPressed: String(picked === row) }, h("strong", {}, row.name), gain(row), h("span", { className: "muted" }, `${row.points} point${row.points === 1 ? "" : "s"} · double-click to take`));
   const show = () => treeView.highlight(row.path);
   const hide = () => treeView.highlight(picked?.path);
   const take = () => {
@@ -264,8 +264,14 @@ function passiveCard(row: PassiveRow) {
   card.onmouseleave = card.onblur = hide;
   card.onclick = (e) => {
     if (e.detail === 0 && picked === row) return take();
-    picked = row;
-    show();
+    if (e.detail === 2) return; // the double-click takes it
+    picked = picked === row ? undefined : row; // a second click lets go
+    // marked in place: redrawing would replace the card before a double-click lands
+    for (const other of card.parentElement!.querySelectorAll(".suggestion")) {
+      other.classList.toggle("selected", other === card && picked === row);
+      other.setAttribute("aria-pressed", String(other === card && picked === row));
+    }
+    treeView.highlight(picked?.path);
   };
   card.ondblclick = take;
   return card;
