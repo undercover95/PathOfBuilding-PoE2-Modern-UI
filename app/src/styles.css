@@ -472,3 +472,12 @@ button.stat-advice { width: 100%; padding: 10px 12px; gap: 12px; text-align: lef
 .rune-art { flex: none; width: 36px; height: 36px; }
 .rune-art img { width: 100%; height: 100%; object-fit: contain; }
 .rune-art + span { flex: 1; }
+.advisor .suggestion.jewel-stat { grid-template-columns: 36px minmax(0, 1fr) auto; }
+.jewel-art { grid-row: span 2; display: flex; flex-wrap: wrap; justify-content: center; align-content: center; width: 36px; }
+.jewel-art img { width: 36px; height: 36px; object-fit: contain; }
+.jewel-art.many img { width: 18px; height: 18px; }
+.jewel-art img:not([src]) { visibility: hidden; }
+.jewel-stat strong { grid-column: 2 / -1; grid-row: 1; }
+.jewel-stat .jewel-art { grid-column: 1; grid-row: 1 / 3; }
+.advisor .jewel-stat span.muted { grid-column: 2; grid-row: 2; }
+.jewel-stat b { grid-column: 3; grid-row: 2; }

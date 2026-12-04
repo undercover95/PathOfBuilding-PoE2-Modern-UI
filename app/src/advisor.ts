@@ -3,15 +3,15 @@
 import { h } from "./dom";
 
 export type By = "damage" | "survival";
-const BYS: [By, string][] = [["damage", "Damage"], ["survival", "Survival"]];
+type Row = { gain: number };
 
 /** Holds one question's state, so a view that redraws can put the same block back. */
-export class Advisor<R> {
+export class Advisor<R extends Row> {
   private by?: By;
   private rows?: R[];
   private seq = 0;
 
-  constructor(private ask: (by: By) => Promise<unknown>, private redraw: () => void, private bys = BYS) { }
+  constructor(private ask: (by: By) => Promise<unknown>, private redraw: () => void) { }
 
   /** The build or the thing asked about changed: the answers no longer hold. */
   clear() {
@@ -39,9 +39,9 @@ export class Advisor<R> {
         ? [h("p", { className: "advice-loading muted", role: "status" }, "Calculating…")]
         : this.rows.length
           ? this.rows.map(card)
-          : [h("p", { className: "muted" }, "Nothing found.")];
-    return h("div", { className: "advisor" }, h("span", { className: "card-label" }, label), h("div", { className: "advisor-bys" }, ...this.bys.map(([by, text]) => button(by, text))), ...answer);
+          : [h("p", { className: "muted" }, "Nothing found that would help.")];
+    return h("div", { className: "advisor" }, h("span", { className: "card-label" }, label), h("div", { className: "advisor-bys" }, button("damage", "Damage"), button("survival", "Survival")), ...answer);
   }
 }
 
-export const gain = (row: { gain: number }) => h("b", {}, `+${row.gain < 10 ? row.gain.toFixed(1) : Math.round(row.gain)}%`);
+export const gain = (row: Row) => h("b", {}, `+${row.gain < 10 ? row.gain.toFixed(1) : Math.round(row.gain)}%`);

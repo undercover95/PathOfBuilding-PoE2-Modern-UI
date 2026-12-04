@@ -1,3 +1,4 @@
+import { itemArtUrl } from "./itemart";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -243,41 +244,35 @@ function renderTreeStats(rows: StatRow[]) {
   );
 }
 
-type PassiveRow = { id: number; name: string; points: number; path: number[]; gain?: number; damage?: number; survival?: number; itemId?: number; replaces?: string }; // gain: to take; damage, survival: lost by removing
-const percent = (v: number) => (v < 0.05 ? "0" : v < 10 ? v.toFixed(1) : String(Math.round(v)));
+type PassiveRow = { id: number; name: string; gain: number; points: number; path: number[] };
 const passives = new Advisor<PassiveRow>((by) => call("passiveSuggestions", { by }, true), drawPassives);
-const weakest = new Advisor<PassiveRow>(() => call("weakestPassives", undefined, true), drawPassives, [["damage", "Find weakest"]]);
-// a socket to move a jewel into (it has a path), or a stat to look for on a new one
-type JewelRow = PassiveRow & { bases?: string[] };
+type JewelRow = { name: string; gain: number; bases: string[] }; // a stat to look for on a new jewel
 const jewels = new Advisor<JewelRow>((by) => call("jewelSuggestions", { by }, true), drawPassives);
 let picked: PassiveRow | undefined;
 
 function drawPassives() {
-  $("tree-advice").replaceChildren(passives.block("Next suggested passives", passiveCard), weakest.block("Weakest passives", passiveCard), jewels.block("Jewels", jewelCard));
+  $("tree-advice").replaceChildren(passives.block("Next suggested passives", passiveCard), jewels.block("Jewel stats to look for", jewelCard));
 }
 
 function jewelCard(row: JewelRow) {
-  if (!row.bases) return passiveCard(row);
-  return h("div", { className: "suggestion card" }, h("strong", {}, row.name), gain({ gain: row.gain! }), h("span", { className: "muted" }, `Stat to look for · ${row.bases.join(", ")}`));
+  // one picture per jewel that can roll the stat, on the left
+  const art = h("span", { className: `jewel-art${row.bases.length > 1 ? " many" : ""}` });
+  for (const base of row.bases) {
+    const img = h("img", { alt: "", draggable: false });
+    art.append(img); // in place now, so the order doesn't depend on which loads first
+    itemArtUrl(base, base, false).then((url) => url && (img.src = url));
+  }
+  return h("div", { className: "suggestion card jewel-stat" }, art, h("strong", {}, row.name), gain(row), h("span", { className: "muted" }, row.bases.join(", ")));
 }
 
-/** Pointing at a path shows it on the tree; a double-click (or Enter twice) allocates it, or removes a weak one. */
+/** Pointing at a path shows it on the tree; a double-click (or Enter twice) allocates it. */
 function passiveCard(row: PassiveRow) {
-  const card = h("button", { type: "button", className: `suggestion card${picked === row ? " selected" : ""}`, ariaPressed: String(picked === row) });
-  const weak = row.gain === undefined;
-  const cost = row.itemId && !row.points ? "Socket allocated" : `${row.points} point${row.points === 1 ? "" : "s"}`;
-  const points = `${cost} · double-click to ${weak ? "remove" : row.itemId ? "socket it" : "take"}${row.replaces ? ` in place of ${row.replaces}` : ""}`;
-  card.append(
-    h("strong", {}, row.name),
-    ...(weak ? [] : [gain({ gain: row.gain! })]),
-    h("span", { className: "muted" }, ...(weak ? [`Loses ${percent(row.damage!)}% main skill damage, ${percent(row.survival!)}% effective HP`, h("br")] : []), points),
-  );
-  const mark = (r?: PassiveRow) => treeView.highlight(r?.path, !!r && r.gain === undefined);
-  const show = () => mark(row);
-  const hide = () => mark(picked);
+  const card = h("button", { type: "button", className: `suggestion card${picked === row ? " selected" : ""}`, ariaPressed: String(picked === row) }, h("strong", {}, row.name), gain(row), h("span", { className: "muted" }, `${row.points} point${row.points === 1 ? "" : "s"} · double-click to take`));
+  const show = () => treeView.highlight(row.path);
+  const hide = () => treeView.highlight(picked?.path);
   const take = () => {
     card.disabled = true;
-    (row.itemId ? call("socketJewel", { id: row.itemId, node: row.id }) : call("toggleNode", { id: row.id })).catch(() => { });
+    call("toggleNode", { id: row.id }).catch(() => { });
   };
   card.onmouseenter = card.onfocus = show;
   card.onmouseleave = card.onblur = hide;
@@ -286,11 +281,11 @@ function passiveCard(row: PassiveRow) {
     if (e.detail === 2) return; // the double-click takes it
     picked = picked === row ? undefined : row; // a second click lets go
     // marked in place: redrawing would replace the card before a double-click lands
-    for (const other of $("tree-advice").querySelectorAll(".suggestion")) {
+    for (const other of card.parentElement!.querySelectorAll(".suggestion")) {
       other.classList.toggle("selected", other === card && picked === row);
       other.setAttribute("aria-pressed", String(other === card && picked === row));
     }
-    mark(picked);
+    treeView.highlight(picked?.path);
   };
   card.ondblclick = take;
   return card;
@@ -299,7 +294,6 @@ function passiveCard(row: PassiveRow) {
 function render(s: Summary) {
   picked = undefined;
   passives.clear();
-  weakest.clear();
   jewels.clear();
   drawPassives();
   current = s;

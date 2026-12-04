@@ -1305,47 +1305,13 @@ local function jewelSockets()
 	return list
 end
 
--- For jewels: where each unused one of the build helps most (sockets), and which stats to look for on a
--- new one (stats). shortcut: radius jewels are judged as PoB's override sees them, and only owned jewels move.
+-- The stats to look for on a new jewel, each alone on a blank one in the nearest (preferably empty) socket.
+-- shortcut: radius jewels are judged as PoB's override sees them.
 function handlers.jewelSuggestions(args)
-	local itemsTab, sockets = build.itemsTab, jewelSockets()
-	local base = worthWith({ }, args.by)
-	if base < 1 or not sockets[1] then return { } end
+	local socket = jewelSockets()[1]
+	if not socket then return { } end
 
-	local used = { }
-	for _, itemId in pairs(build.spec.jewels) do used[itemId] = true end
-	local moves = { }
-	for _, id in ipairs(itemsTab.itemOrderList) do
-		local item = itemsTab.items[id]
-		if item and item.type == "Jewel" and not used[id] then
-			for _, socket in ipairs(sockets) do
-				if itemsTab:IsItemValidForSlot(item, socket.slot.slotName) then
-					local gain = (worthWith({ addNodes = socket.add, repSlotName = socket.slot.slotName, repItem = item }, args.by) / base - 1) * 100
-					if gain >= 0.1 then
-						local replaced = itemsTab.items[build.spec.jewels[socket.node.id] or 0]
-						table.insert(moves, { id = socket.node.id, itemId = id, name = item.name, gain = gain, points = socket.points, path = socket.path,
-							replaces = replaced and replaced.name or nil })
-					end
-				end
-			end
-		end
-	end
-	-- a point spent on the way has to earn its keep
-	table.sort(moves, function(a, b)
-		local x, y = a.gain / (a.points + 1), b.gain / (b.points + 1)
-		if x ~= y then return x > y end
-		return a.id < b.id
-	end)
-	local rows, taken = { }, { }
-	for _, move in ipairs(moves) do
-		if #rows < 3 and not taken[move.id] and not taken["item" .. move.itemId] then
-			taken[move.id], taken["item" .. move.itemId] = true, true
-			table.insert(rows, move)
-		end
-	end
-
-	-- stats: each one alone on a blank jewel, in the nearest (preferably empty) socket
-	local socket, stats, byLine = sockets[1], { }, { }
+	local stats, byLine = { }, { }
 	for _, kind in ipairs({ "Ruby", "Emerald", "Sapphire" }) do
 		local text = "Rarity: RARE\nNew Jewel\n" .. kind
 		local function score(raw)
@@ -1366,27 +1332,9 @@ function handlers.jewelSuggestions(args)
 		end
 	end
 	table.sort(stats, function(a, b) return a.gain > b.gain or (a.gain == b.gain and a.name < b.name) end)
-	for i = 1, math.min(5, #stats) do table.insert(rows, stats[i]) end
+	while #stats > 5 do table.remove(stats) end
 	recalc()
-	return rows
-end
-
--- Put an owned jewel into a tree socket, allocating the way there first.
-function handlers.socketJewel(args)
-	local spec, item = build.spec, itemById(args.id)
-	local node, slot = spec.nodes[args.node], build.itemsTab.sockets[args.node]
-	assert(node and slot and build.itemsTab:IsItemValidForSlot(item, slot.slotName), "that jewel doesn't fit there")
-	if not node.alloc then
-		assert(node.path, "socket is not reachable from your tree")
-		spec:AllocNode(node)
-	end
-	slot:SetSelItemId(item.id)
-	build.itemsTab:PopulateSlots()
-	build.itemsTab:AddUndoState()
-	spec:AddUndoState()
-	build.buildFlag = true
-	recalc()
-	return summary()
+	return stats
 end
 
 function handlers.skillDps()
@@ -1508,60 +1456,6 @@ end
 local ATTRIBUTE_INDEX = { str = 1, dex = 2, int = 3 } -- PassiveTreeView's processAttributeHotkeys mapping
 
 -- Mirrors a left-click in PassiveTreeView: deallocate if allocated, else allocate along the shortest path.
--- The three allocated passives that give the least per point, counting what has to go with each (node.depends).
--- Damage and survival are judged together: a life node does no damage, but is no dead weight.
--- shortcut: only DPS and EHP count (not movement, mana or requirements), and branches of over 5 are skipped.
-function handlers.weakestPassives()
-	local calcs = build.calcsTab.calcs
-	local function output(override)
-		local env = calcs.initEnv(build, "CALCULATOR", override)
-		env.override = override
-		calcs.perform(env)
-		return env.player.output
-	end
-	local full = output({ })
-	local function lost(out, by)
-		local base = worth(full, by)
-		return base < 1 and 0 or math.max(0, (1 - worth(out, by) / base) * 100)
-	end
-	local found = { }
-	for id, node in pairs(build.spec.allocNodes) do
-		local gone = node.depends
-		if gone and #gone >= 1 and #gone <= 5 and not node.ascendancyName and not node.isAttribute
-			and (node.type == "Normal" or node.type == "Notable" or node.type == "Keystone") then
-			local remove, ids, plain = { }, { }, true
-			for _, step in ipairs(gone) do
-				remove[step] = true
-				table.insert(ids, step.id)
-				plain = plain and not step.ascendancyName and step.type ~= "Socket"
-			end
-			if plain then
-				local out = output({ removeNodes = remove })
-				table.insert(found, { id = id, name = node.dn, damage = lost(out, "damage"), survival = lost(out, "survival"), points = #gone, path = ids })
-			end
-		end
-	end
-	recalc()
-	local function cost(row) return (row.damage + row.survival) / row.points end
-	table.sort(found, function(a, b)
-		local x, y = cost(a), cost(b)
-		if x ~= y then return x < y end
-		if a.points ~= b.points then return a.points > b.points end
-		return a.id < b.id
-	end)
-	local rows, used = { }, { }
-	for _, row in ipairs(found) do
-		local free = true
-		for _, id in ipairs(row.path) do free = free and not used[id] end
-		if free then
-			for _, id in ipairs(row.path) do used[id] = true end
-			table.insert(rows, row)
-			if #rows == 3 then break end
-		end
-	end
-	return rows
-end
-
 function handlers.toggleNode(args)
 	local spec = build.spec
 	local node = spec.nodes[args.id]
