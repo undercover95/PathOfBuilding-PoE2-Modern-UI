@@ -60,7 +60,7 @@ function draw(root: HTMLElement, rows: Row[]) {
     boss
       ? fact({
         kind: "boss", label: "Hardest hitter", row: boss, value: number(boss.boss), unit: "DPS vs pinnacle boss",
-        help: "The most damage per second any one skill does to a Guardian or Pinnacle boss, after its defences. Higher kills bosses faster. This is one skill on its own, not your full rotation.",
+        help: "The most damage per second any one skill does to a Pinnacle boss, after its defences. Higher kills bosses faster. This is one skill on its own, not your full rotation.",
       })
       : none("No damaging skill."),
     area

@@ -13,13 +13,16 @@ import { renderWarnings } from "./warnings";
 import { scheduleEncounter } from "./encounter";
 import { scheduleSuggestions } from "./suggestions";
 import { Advisor, gain } from "./advisor";
-import { renderSurvival, type MaxHit } from "./survival";
+import { renderFacts, renderSurvival, type Fact, type MaxHit } from "./survival";
 
 type Summary = {
   tree: TreeState;
   className: string;
   league?: string;
   maxHits?: MaxHit[];
+  facts?: Fact[];
+  enemy?: string; // who PoB calculates against
+  recovery?: { label: string; value: string; help: string }[];
   ascendClassName: string;
   level: number;
   character: StatRow[];
@@ -181,7 +184,7 @@ function renderFullDps(rows: StatRow[]) {
   root.replaceChildren(card);
 }
 
-function renderCharacter(rows: StatRow[]) {
+function renderCharacter(rows: StatRow[], more?: Summary["recovery"]) {
   resPop.hidden = true; // its tile is about to be replaced
   const stat = (key: string) => rows.find((r) => r.key === key);
   const value = (key: string) => colored(stat(key)?.value ?? "");
@@ -225,6 +228,12 @@ function renderCharacter(rows: StatRow[]) {
     const num = (k: string) => Number(stripCodes(stat(k)?.value ?? "").split(",").join(""));
     const share = pool ? (num(key) / num(pool)) * 100 : NaN;
     recovery.append(...helpRow(key, label, value(key), Number.isFinite(share) ? el("span", "over", `(${share.toFixed(1)}%)`) : ""));
+  }
+  // an empty Lua table arrives as {}
+  for (const r of Array.isArray(more) ? more : []) {
+    const dt = el("dt", "", r.label), dd = el("dd", "", r.value);
+    dt.title = dd.title = r.help;
+    recovery.append(dt, dd);
   }
   if (recovery.childElementCount) root.append(el("h3", "", "Recovery"), recovery);
 }
@@ -316,7 +325,7 @@ function render(s: Summary) {
   $("league").textContent = s.league ? `League: ${s.league}` : "";
   treeView.setState(s.tree);
 
-  renderCharacter(s.character);
+  renderCharacter(s.character, s.recovery);
   renderFullDps(s.character);
   renderTreeStats(s.treeStats);
 
@@ -324,8 +333,12 @@ function render(s: Summary) {
   scheduleSuggestions(call, (advice) => skillsView.setAdvice(advice));
   scheduleEncounter($("encounter"), call);
   renderSurvival($("survival"), s.maxHits);
+  renderFacts($("facts"), s.facts);
+  const assumes = s.enemy ? `Calculated against ${s.enemy}.` : "";
+  // the bossing and clearing cards pick their own enemies and say so
+  $("enemy-note").textContent = assumes && `Calculated against ${s.enemy}, unless a card says otherwise.`;
 
-  skillsView.render(s.skills, s.mainSkill, s.mainSkillStats, s.minionStats);
+  skillsView.render(s.skills, s.mainSkill, s.mainSkillStats, s.minionStats, assumes);
   itemsView.render(s.equipment);
 }
 

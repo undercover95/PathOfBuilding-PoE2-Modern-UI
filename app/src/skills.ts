@@ -3,7 +3,7 @@
 // Gem icons come from /gem-icons (tools/gem-icons/fetch.mjs); hover text is PoB's own gem tooltip.
 
 import { adviceNodes, type Advice } from "./suggestions";
-import { confirmButton, h, hideExplanation, keepOpenOnHover, wheelScrolls } from "./dom";
+import { confirmButton, explain, h, hideExplanation, keepOpenOnHover, wheelScrolls } from "./dom";
 import { colored, stripCodes, tooltipNodes, type TipLine } from "./pobtext";
 
 export type Attr = "str" | "dex" | "int";
@@ -224,6 +224,7 @@ export class SkillsView {
   private main?: MainSkill;
   private mainStats: StatRow[] = [];
   private minionStats: StatRow[] = [];
+  private assumes = "";
   private dps: Record<string, number> = {};
   private catalog?: CatalogGem[];
   private caption = new Caption();
@@ -289,7 +290,8 @@ export class SkillsView {
       .catch(() => show()); // e.g. half-typed item text; the item panel shows the error
   }
 
-  render(groups: SkillGroup[], main: MainSkill, mainStats: StatRow[], minionStats: StatRow[] = []) {
+  render(groups: SkillGroup[], main: MainSkill, mainStats: StatRow[], minionStats: StatRow[] = [], assumes = "") {
+    this.assumes = assumes;
     this.previewSeq++;
     this.previewStats = this.compared = undefined; // the build changed; the items panel asks again if still needed
     this.groups = groups;
@@ -394,7 +396,7 @@ export class SkillsView {
         ),
         h("div", { className: "skill-controls" }, sockets, actions),
         this.adviceBlock(g),
-        g.main && this.main ? mainDetail(g, this.main, this.mainStats, this.minionStats, this.call, this.previewStats) : null,
+        g.main && this.main ? mainDetail(g, this.main, this.mainStats, this.minionStats, this.call, this.previewStats, this.assumes) : null,
       ),
     );
     row.onclick = (e) => {
@@ -547,7 +549,15 @@ export class SkillsView {
 export type StatRow = { key: string; label: string; value: string; over?: string };
 
 /** Hover text for a main-skill stat tile: a one-line explanation of what the number is. */
+// stats the enemy's defences change; cost, speed, area and the like don't
+const VS_ENEMY = /DPS$|^(TotalDot|AverageHit|HitChance|(Ignite|Shock|Bleed|Poison)Chance)$/;
+
 const STAT_HELP: Record<string, string> = {
+  ManaSustain: "Using this skill without pause: whether your mana keeps up, or how long a full bar lasts. Counts regeneration, leech and mana on hit, not flasks or recoup.",
+  IgniteDPS: "Damage per second while the enemy is ignited by this skill.",
+  IgniteChance: "Chance for one hit to ignite.",
+  BleedDPS: "Damage per second of the bleeding this skill applies.",
+  PoisonDPS: "Damage per second of the poison this skill applies.",
   CombinedDPS: "All damage from this skill per second: hits plus damage over time.",
   TotalDPS: "Damage per second from hits.",
   TotalDot: "Damage over time per second.",
@@ -595,7 +605,7 @@ const MINION_HELP: Record<string, string> = {
  * Expanded part of the main skill's row: which of the group's active skills to calculate, the options
  * PoB shows for it (mode, part, stages, mines, minion), and its key numbers.
  */
-function mainDetail(g: SkillGroup, main: MainSkill, stats: StatRow[], minionStats: StatRow[], call: Call, preview?: StatRow[]) {
+function mainDetail(g: SkillGroup, main: MainSkill, stats: StatRow[], minionStats: StatRow[], call: Call, preview?: StatRow[], assumes = "") {
   const field = (label: string, control: Node) => h("div", { className: "main-field" }, h("span", { className: "muted small" }, label), control);
   const choice = (label: string, set: (i: number) => void, d?: Dropdown) => {
     if (!d || d.options.length < 2) return null;
@@ -633,11 +643,16 @@ function mainDetail(g: SkillGroup, main: MainSkill, stats: StatRow[], minionStat
     const help = (minion && MINION_HELP[st.key]) || STAT_HELP[st.key];
     const next = minion || !preview ? undefined : (preview.find((p) => p.key === st.key)?.value ?? "—");
     const changed = next !== undefined && stripCodes(next) !== stripCodes(st.value);
+    const mark = assumes && VS_ENEMY.test(st.key) ? h("span", { className: "vs-enemy", textContent: "ⓘ", title: "" }) : null;
+    if (mark) {
+      mark.setAttribute("aria-label", assumes);
+      explain(mark, assumes);
+    }
     grid.append(
       h(
         "div",
         { title: help ?? "", className: changed ? "changed" : "" },
-        h("dt", {}, colored(st.label.replace(/:$/, ""))),
+        h("dt", {}, colored(st.label.replace(/:$/, "")), mark),
         changed ? h("dd", {}, h("span", { className: "was" }, stripCodes(st.value), " → "), h("span", { className: "now" }, stripCodes(next))) : h("dd", {}, colored(st.value)),
       ),
     );

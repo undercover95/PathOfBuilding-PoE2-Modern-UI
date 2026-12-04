@@ -152,12 +152,47 @@ local function pickStats(keys, actor)
 	return out
 end
 
+-- Ailments and mana sustain of the main skill, which PoB's sidebar list lacks. A row that would read 0 is left out.
+local function pickSustain(out)
+	local rows = { }
+	local function add(key, label, value) table.insert(rows, { key = key, label = label, value = value }) end
+	local function percent(v) return (v < 1 and "%.2f%%" or v < 10 and "%.1f%%" or "%.0f%%"):format(v) end
+	-- PoB's ailment DPS is an average over time, which reads as next to nothing when the ailment rarely lands:
+	-- show what it does while on the enemy, and the chance per hit.
+	for _, kind in ipairs({ "Ignite", "Bleed", "Poison" }) do
+		local dps, uptime = out[kind .. "DPS"], math.min(out[kind .. "StackPotential"] or 1, 1)
+		if dps and dps > 0 and uptime > 0 then
+			-- with several stacks "while on" would mean all of them at once, so only the average is shown
+			if (out[kind .. "StacksMax"] or 1) > 1 then
+				add(kind .. "DPS", kind .. " DPS", ("%.0f"):format(dps))
+			else
+				add(kind .. "DPS", kind .. " DPS while active", ("%.0f"):format(dps / uptime))
+			end
+		end
+	end
+	for _, kind in ipairs({ "Ignite", "Shock", "Bleed", "Poison" }) do
+		local chance = out[kind .. "Chance"]
+		if chance and (chance >= 0.5 or chance > 0 and (out[kind .. "DPS"] or 0) > 0) then add(kind .. "Chance", kind .. " chance", percent(chance)) end
+	end
+	-- using the skill without pause; leech and mana on hit count, flasks and recoup don't
+	local cost = out.ManaPerSecondCost
+	if cost and cost > 0 then
+		local pool = out.ManaUnreserved or 0
+		local drain = cost - (out.NetManaRegen or out.ManaRegenRecovery or 0) - (out.ManaLeechGainRate or 0)
+		local verdict = (out.ManaCost or 0) > pool and "^1Not enough"
+			or drain > 0 and ("^1Out in %.1f s"):format(pool / drain) or "Sustains"
+		add("ManaSustain", "Mana sustain", verdict)
+	end
+	return rows
+end
+
 local function pickSkillInfo(actor)
 	local out = { }
 	for _, statData in ipairs(SKILL_INFO_STATS) do
 		local row = statData.raw and rawStat(statData, actor) or statRows({ statData }, actor)[1]
 		if row then table.insert(out, row) end
 	end
+	for _, row in ipairs(pickSustain(actor.output)) do table.insert(out, row) end
 	return out
 end
 
@@ -218,6 +253,44 @@ local function maxHits(out)
 		if value and value < math.huge then table.insert(hits, { kind = kind, value = value }) end -- immune: no limit
 	end
 	return hits
+end
+
+-- Recovery beyond regeneration (which is among the character stats), for the sidebar's Recovery list.
+local function recoveryRows(out)
+	local rows = { }
+	local function add(label, value, fmt, help)
+		if value and value >= 0.5 and value < math.huge then table.insert(rows, { label = label, value = fmt:format(value), help = help }) end
+	end
+	add("Life leech", out.LifeLeechGainRate, "%.0f", "Life per second from leech and gain on hit with your main skill.")
+	add("ES leech", out.EnergyShieldLeechGainRate, "%.0f", "Energy shield per second from leech and gain on hit with your main skill.")
+	if (out.EnergyShield or 0) > 0 and (out.EnergyShieldRecharge or 0) >= 0.5 then
+		add("ES recharge", out.EnergyShieldRecharge, "%.0f", "Energy shield per second once recharge has started.")
+		add("Recharge delay", out.EnergyShieldRechargeDelay, "%.1f s", "Time without taking damage before energy shield starts to recharge.")
+	end
+	return rows
+end
+
+-- Small Performance cards: a title and label/value rows, each row and card only when the build has it.
+local function facts(out)
+	local cards = { }
+	-- a row that would read 0 is left out
+	local function card(title, help, list)
+		local rows = { }
+		for _, row in ipairs(list) do
+			local label, value, fmt = row[1], row[2], row[3]
+			if value and value >= (fmt:find("%.0f", 1, true) and 0.5 or 0.005) and value < math.huge then table.insert(rows, { label = label, value = fmt:format(value) }) end
+		end
+		if rows[1] then table.insert(cards, { title = title, help = help, rows = rows }) end
+	end
+	card("Avoidance", "Chance that a hit misses you, is blocked or is deflected (partly prevented), against the enemy level in the configuration.", {
+		{ "Evade", out.noSplitEvade and out.EvadeChance, "%.0f%%" },
+		{ "Evade melee", out.splitEvade and out.MeleeEvadeChance, "%.0f%%" },
+		{ "Evade projectile", out.splitEvade and out.ProjectileEvadeChance, "%.0f%%" },
+		{ "Block", out.EffectiveBlockChance, "%.0f%%" },
+		{ "Spell block", out.EffectiveSpellBlockChance, "%.0f%%" },
+		{ "Deflect", out.DeflectChance, "%.0f%%" },
+	})
+	return cards
 end
 
 local function summary()
@@ -335,6 +408,10 @@ local function summary()
 			ascUsed = ascUsed,
 		},
 		maxHits = maxHits(out),
+		facts = facts(out),
+		recovery = recoveryRows(out),
+		-- nil is PoB's default, Pinnacle
+		enemy = ({ None = "a normal monster", Boss = "a standard boss", Uber = "an Uber Pinnacle boss" })[build.configTab.input.enemyIsBoss] or "a Pinnacle boss",
 		league = build.importTab.lastLeague, -- as of the last account import; nil otherwise
 		className = build.spec.curClassName,
 		ascendClassName = build.spec.curAscendClassName,

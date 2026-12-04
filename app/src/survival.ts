@@ -1,8 +1,30 @@
-// Sidebar card: the biggest hit of each damage type the character survives (PoB's "Max Hit" stats).
+// Sidebar cards: the biggest hit of each damage type the character survives (PoB's "Max Hit" stats), and
+// small label/value cards.
 
 import { explain, h, hideExplanation } from "./dom";
 
 export type MaxHit = { kind: string; value: number };
+
+export type Fact = { title: string; help: string; rows: { label: string; value: string }[] };
+
+/** The avoidance card and any like it; the engine sends only the ones that apply. */
+export function renderFacts(root: HTMLElement, facts?: Fact[]) {
+  hideExplanation();
+  const list = Array.isArray(facts) ? facts : []; // an empty Lua table arrives as {}
+  root.hidden = !list.length;
+  root.replaceChildren(
+    ...list.map((f) => {
+      const card = h(
+        "article",
+        { className: "fact card stats" },
+        h("span", { className: "fact-label card-label" }, f.title),
+        ...f.rows.map((r) => h("div", { className: "fact-row" }, h("span", {}, r.label), h("b", {}, r.value))),
+      );
+      explain(card, f.help);
+      return card;
+    }),
+  );
+}
 
 export function renderSurvival(root: HTMLElement, hits?: MaxHit[]) {
   hideExplanation();
