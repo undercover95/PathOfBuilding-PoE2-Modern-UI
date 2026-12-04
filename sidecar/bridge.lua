@@ -181,7 +181,7 @@ local function pickSustain(out)
 		local drain = cost - (out.NetManaRegen or out.ManaRegenRecovery or 0) - (out.ManaLeechGainRate or 0)
 		local verdict = (out.ManaCost or 0) > pool and "^1Not enough"
 			or drain > 0 and ("^1Out in %.1f s"):format(pool / drain) or "Sustains"
-		add("ManaSustain", "Mana sustain", verdict)
+		add("ManaSustain", colorCodes.MANA .. "Mana sustain", verdict)
 	end
 	return rows
 end
@@ -758,8 +758,16 @@ end
 
 -- The main skill's stats as they would be with this item (saved id or edited text) in `slot`: PoB's
 -- calculator environment with the item swapped in. The build itself isn't changed.
+local withStat -- defined with the item suggestions
+
 function handlers.previewStats(args)
 	local item = args.text and parseItem(args.text) or itemById(args.id)
+	-- suggested stats picked together, added to that item one by one
+	if args.add and args.add[1] then
+		local raw = args.text or item:BuildRaw()
+		for _, line in ipairs(args.add) do raw = withStat(raw, line) or raw end
+		item = parseItem(raw)
+	end
 	local calcs = build.calcsTab.calcs
 	local env = calcs.initEnv(build, "CALCULATOR", { repSlotName = args.slot, repItem = item })
 	calcs.perform(env)
@@ -1265,7 +1273,7 @@ end
 
 -- `raw` with the stat `line`: appended, or in place of the affix the item already has of it. Nil when that
 -- affix already rolls as high. Implicits and runes don't count: an affix stacks with them.
-local function withStat(raw, line)
+function withStat(raw, line)
 	local lines, key, skip, found = { }, modKey(line), nil, false
 	for text in (raw .. "\n"):gmatch("([^\n]*)\n") do
 		if skip == 0 and not found and modKey(text) == key then

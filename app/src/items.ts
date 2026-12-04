@@ -125,7 +125,9 @@ export class ItemsView {
   private advisor = new Advisor<StatRow>((by) => this.call("itemSuggestions", { id: this.itemId, slot: this.slot, by }, true), () => this.draw());
   private runes = new Advisor<StatRow>((by) => this.call("runeSuggestions", { id: this.itemId, slot: this.slot, by }, true), () => this.draw());
   private advised = ""; // the slot and item the advice is about
-  private tried?: string; // the advised stat whose impact is shown
+  // the advice whose impact is shown: any number of stats, and one rune (each rune row is a whole item)
+  private tried = new Set<string>();
+  private rune?: StatRow;
   private itemId?: number;
   private editing?: { id: number; lines: string[]; saved: string };
   private starting?: number; // item whose text is being fetched to edit it
@@ -381,7 +383,7 @@ export class ItemsView {
   /** Which stats to look for on the next item in this slot, judged on the selected one. */
   private statAdvice() {
     const about = `${this.slot}|${this.itemId}`;
-    if (about !== this.advised) (this.advisor.clear(), this.runes.clear(), (this.tried = undefined));
+    if (about !== this.advised) (this.advisor.clear(), this.runes.clear(), this.tried.clear(), (this.rune = undefined));
     this.advised = about;
     if (!this.slot || !this.itemId) return [];
     const stats = this.advisor.block("Stats to look for", (row) => this.statCard(row));
@@ -389,10 +391,10 @@ export class ItemsView {
     return [stats, this.runes.block("Best runes and soul cores", (row) => this.statCard(row))];
   }
 
-  /** Click shows the main skill with this stat added to the saved item; click again to stop. */
+  /** Click adds this stat to those shown on the main skill, on top of the saved item; click again to take it out. */
   private statCard(row: StatRow) {
-    const on = this.tried === row.text;
-    const card = h("button", { type: "button", className: `stat-advice card${on ? " selected" : ""}`, ariaPressed: String(on), title: "Click to see the effect on your main skill" }, h("span", {}, row.text, ...(row.detail ? [h("small", { className: "muted" }, row.detail)] : [])), gain(row));
+    const on = row.detail ? this.rune?.text === row.text : this.tried.has(row.text);
+    const card = h("button", { type: "button", className: `stat-advice card${on ? " selected" : ""}`, ariaPressed: String(on), title: "Click to see the effect on your main skill; you can pick several" }, h("span", {}, row.text, ...(row.detail ? [h("small", { className: "muted" }, row.detail)] : [])), gain(row));
     if (row.detail) {
       // a rune or soul core: its art, which the game files under the same name as a base item
       const art = h("span", { className: "rune-art" });
@@ -400,13 +402,18 @@ export class ItemsView {
       itemArtUrl(row.text, row.text, false).then((url) => url && art.append(h("img", { src: url, alt: "", draggable: false })));
     }
     // marked in place: redrawing the sheet would let the editor's own preview replace this one
+    const mark = (el: Element, selected: boolean) => (el.classList.toggle("selected", selected), el.setAttribute("aria-pressed", String(selected)));
+    if (row.detail) card.classList.add("rune");
     card.onclick = () => {
-      this.tried = this.tried === row.text ? undefined : row.text;
-      for (const other of this.root.querySelectorAll(".stat-advice")) {
-        other.classList.toggle("selected", other === card && !!this.tried);
-        other.setAttribute("aria-pressed", String(other === card && !!this.tried));
-      }
-      this.impact(this.tried && this.slot ? { text: row.item, slot: this.slot } : undefined);
+      const selected = !card.classList.contains("selected");
+      if (row.detail) {
+        this.rune = selected ? row : undefined;
+        for (const other of this.root.querySelectorAll(".stat-advice.rune")) mark(other, false);
+      } else if (selected) this.tried.add(row.text);
+      else this.tried.delete(row.text);
+      mark(card, selected);
+      const any = this.rune || this.tried.size;
+      this.impact(any && this.slot ? { id: this.itemId, text: this.rune?.item, add: [...this.tried], slot: this.slot } : undefined);
     };
     return card;
   }

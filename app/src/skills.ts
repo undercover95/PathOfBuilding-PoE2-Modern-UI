@@ -657,7 +657,8 @@ function mainDetail(g: SkillGroup, main: MainSkill, stats: StatRow[], minionStat
       ),
     );
   };
-  for (const st of stats) addStat(st);
+  // mana cost and sustain sit next to each other at the end (the sort keeps the rest in order)
+  for (const st of [...stats].sort((a, b) => Number(a.key.startsWith("Mana")) - Number(b.key.startsWith("Mana")))) addStat(st);
   // stats the item would add
   for (const p of preview ?? []) if (!stats.some((st) => st.key === p.key)) addStat({ ...p, value: "—" });
   if (minionStats.length) {
