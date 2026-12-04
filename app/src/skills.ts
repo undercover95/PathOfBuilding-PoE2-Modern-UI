@@ -408,7 +408,10 @@ export class SkillsView {
     if (!g.main || !this.advice) return null;
     const label = h("span", { className: "card-label" }, "Suggested supports");
     if (this.advice === "loading") return h("div", { className: "skill-advice" }, label, h("p", { className: "advice-loading muted", role: "status" }, "Looking for better supports…"));
-    const nodes = adviceNodes(this.call, this.advice, this.compared, (gemId, args) => this.compare(gemId, args));
+    const nodes = adviceNodes(this.call, this.advice, this.compared, (gemId, args) => this.compare(gemId, args), (art, gemId, name, icon) => {
+      this.caption.attach(art, name, { icon, load: () => this.tip(this.catalogTips, gemId, { gemId }) });
+      art.addEventListener("mouseenter", hideExplanation); // one card at a time
+    });
     return nodes.length ? h("div", { className: "skill-advice" }, label, ...nodes) : null;
   }
 

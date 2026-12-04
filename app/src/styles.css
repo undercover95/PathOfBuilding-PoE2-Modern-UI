@@ -89,7 +89,7 @@ aside { background: var(--panel); padding: 16px; overflow: auto; }
 
 .tree-tab { position: relative; overflow: hidden; }
 #tree { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; background: radial-gradient(circle at center, #161a22, #0b0d11 70%); }
-.tree-toolbar { position: absolute; top: 10px; right: 10px; z-index: 1; display: flex; gap: 8px; }
+.tree-toolbar { position: absolute; bottom: 10px; left: 10px; z-index: 1; display: flex; gap: 8px; }
 .tree-stats { position: absolute; top: 10px; left: 10px; z-index: 1; pointer-events: none; display: grid; gap: 3px; padding: 8px 10px; font-variant-numeric: tabular-nums; }
 .tree-stats:empty { display: none; }
 .tree-stats h3 { margin: 0 0 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
@@ -265,13 +265,8 @@ aside .card:hover, aside .card:focus-visible { border-color: var(--tone, var(--a
 /* character sidebar */
 .character { display: grid; gap: 4px; }
 .character h3 { margin: 12px 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
-.char-res { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-.res { display: grid; gap: 1px; padding: 6px 10px; min-width: 0; font-variant-numeric: tabular-nums; }
+.res { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .over { margin-left: 4px; font-size: 11px; color: var(--muted); }
-.res.fire { --tone: #ff7a4d; }
-.res.cold { --tone: #6fb4ff; }
-.res.lightning { --tone: #ffd34d; }
-.res.chaos { --tone: #d36fc0; }
 .char-list { display: grid; grid-template-columns: 1fr auto; gap: 3px 12px; margin: 0; font-variant-numeric: tabular-nums; }
 .char-list dt { color: var(--muted); }
 .char-list dd { margin: 0; text-align: right; }
@@ -343,7 +338,7 @@ aside .card:hover, aside .card:focus-visible { border-color: var(--tone, var(--a
 /* a narrow items column: versions above the item instead of beside it */
 @container (max-width: 480px) {
   .item-sheet { max-height: calc(100% - 24px); }
-  .sheet-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: fit-content(35%) minmax(0, 1fr); }
+  .sheet-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: fit-content(55%) minmax(0, 1fr); }
   .sheet-body > .versions { border-right: 0; border-bottom: 1px solid var(--border); }
 }
 .version-btn span { overflow-wrap: anywhere; } /* names wrap rather than being cut off */
@@ -447,3 +442,27 @@ aside .card:hover, aside .card:focus-visible { border-color: var(--tone, var(--a
 .switch[aria-checked="true"] .track::after { transform: translateX(12px); background: #111; }
 .skill-controls .sockets { gap: 6px; }
 .remove-all { align-self: center; flex: none; margin-inline: auto; font-size: 12px; }
+
+/* Damage / Survival advice: passives on the tree, stats in the item sheet */
+.advisor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; align-content: start; font-size: 12px; }
+.advisor-bys { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.advisor-by { padding: 3px 6px; }
+.advisor-by.on { border-color: var(--accent); color: var(--accent); }
+.advisor p { margin: 0; }
+.advisor .suggestion { grid-template-columns: minmax(0, 1fr) auto; margin-top: 0; }
+.advisor .suggestion span.muted { grid-column: 1 / -1; }
+.advisor b { color: #7fd17f; }
+.stat-advice { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 8px; }
+.tree-advice { position: absolute; top: 10px; right: 10px; z-index: 1; width: 230px; padding: 12px; }
+
+/* a card inside a card (or an advice list): sunk into its parent, with a full outline of its own */
+.card .card:not(.selected), .advisor .card { background: var(--bg); border-color: #3b4252; border-top-color: var(--tone, var(--accent)); box-shadow: 0 2px 6px #0006; }
+.card .card:hover, .card .card:focus-visible, .advisor .card:hover { border-color: var(--tone, var(--accent)); }
+.tree-advice .advisor { gap: 10px; }
+.tree-advice .advisor-bys { gap: 6px; }
+.tree-advice .suggestion { padding: 10px 12px; gap: 6px 10px; }
+.item-sheet .advisor { gap: 10px; margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
+.item-sheet .advisor-bys { gap: 8px; }
+.item-sheet .advisor-by { padding: 5px 8px; }
+button.stat-advice { width: 100%; padding: 10px 12px; gap: 12px; text-align: left; line-height: 1.35; }
+.advisor .stat-advice.selected { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 22%, var(--panel-2)); }

@@ -11,6 +11,7 @@ import { Builds } from "./builds";
 import { renderWarnings } from "./warnings";
 import { scheduleEncounter } from "./encounter";
 import { scheduleSuggestions } from "./suggestions";
+import { Advisor, gain } from "./advisor";
 import { renderSurvival, type MaxHit } from "./survival";
 
 type Summary = {
@@ -78,7 +79,7 @@ function el(tag: string, className: string, ...children: (Node | string)[]) {
 }
 
 /** Hover text for the character sidebar: what each stat means, in plain words. */
-// Element glyphs for the resistance tiles (static, trusted markup), coloured by the tile's class.
+// Element glyphs for the resistance rows (static, trusted markup), coloured by the row's class.
 const RES_ICONS: Record<string, string> = {
   fire: '<path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.5 1.5-4 2.5-5 .3 1.6 1 2.6 2 3 0-3 .5-5.5.5-8z"/>',
   cold: '<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"/><path d="M9.5 4.5L12 7l2.5-2.5M9.5 19.5L12 17l2.5 2.5"/>',
@@ -125,7 +126,7 @@ const CHARACTER_HELP: Record<string, string> = {
  * Slim character sidebar: resources, resistances, a few defences and attributes.
  * Values are PoB-formatted (and coloured, e.g. uncapped resistances); a stat PoB hides (zero) is skipped.
  */
-// One popover for the resistance tiles: where the value comes from, item names in their rarity colour.
+// One popover for the resistance rows: where the value comes from, item names in their rarity colour.
 const resPop = h("div", { className: "tooltip res-pop", hidden: true, role: "tooltip" });
 const resKeep = keepOpenOnHover(resPop, () => (resPop.hidden = true));
 document.body.append(resPop);
@@ -196,10 +197,10 @@ function renderCharacter(rows: StatRow[]) {
   }
   root.append(main);
 
-  const res = el("div", "char-res");
+  const res = el("dl", "char-list");
   for (const [key, cls, label] of [["FireResist", "fire", "Fire"], ["ColdResist", "cold", "Cold"], ["LightningResist", "lightning", "Lightning"], ["ChaosResist", "chaos", "Chaos"]]) {
     const over = stat(key)?.over;
-    const r = el("div", `res card ${cls}`, el("span", "small res-label", resIcon(cls), label), el("strong", "", value(key), over ? el("span", "over", colored(over)) : ""));
+    const r = el("div", `res ${cls}`, el("dt", "res-label", resIcon(cls), label), el("dd", "", el("strong", "", value(key)), over ? el("span", "over", colored(over)) : ""));
     attachResPopover(r, key, label);
     res.append(r);
   }
@@ -242,7 +243,38 @@ function renderTreeStats(rows: StatRow[]) {
   );
 }
 
+type PassiveRow = { id: number; name: string; gain: number; points: number; path: number[] };
+const passives = new Advisor<PassiveRow>((by) => call("passiveSuggestions", { by }, true), drawPassives);
+let picked: PassiveRow | undefined;
+
+function drawPassives() {
+  $("tree-advice").replaceChildren(passives.block("Next suggested passives", passiveCard));
+}
+
+/** Pointing at a path shows it on the tree; a double-click (or Enter twice) allocates it. */
+function passiveCard(row: PassiveRow) {
+  const card = h("button", { type: "button", className: "suggestion card" }, h("strong", {}, row.name), gain(row), h("span", { className: "muted" }, `${row.points} point${row.points === 1 ? "" : "s"} · double-click to take`));
+  const show = () => treeView.highlight(row.path);
+  const hide = () => treeView.highlight(picked?.path);
+  const take = () => {
+    card.disabled = true;
+    call("toggleNode", { id: row.id }).catch(() => { });
+  };
+  card.onmouseenter = card.onfocus = show;
+  card.onmouseleave = card.onblur = hide;
+  card.onclick = (e) => {
+    if (e.detail === 0 && picked === row) return take();
+    picked = row;
+    show();
+  };
+  card.ondblclick = take;
+  return card;
+}
+
 function render(s: Summary) {
+  picked = undefined;
+  passives.clear();
+  drawPassives();
   current = s;
   builds.changed(s);
   $<HTMLInputElement>("level").value = String(s.level);

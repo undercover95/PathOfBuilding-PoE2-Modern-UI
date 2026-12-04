@@ -1120,6 +1120,115 @@ function handlers.applySupport(args)
 	return handlers.addGem({ group = args.group, gemId = args.gemId })
 end
 
+-- What the passive and item advice improves: the main skill's DPS, or how much damage the character takes
+-- before dying (PoB's effective hit pool).
+local function worth(out, by)
+	if by == "survival" then return out.TotalEHP or 0 end
+	return (out.Minion and out.Minion.CombinedDPS) or out.CombinedDPS or out.TotalDPS or 0
+end
+
+-- The three best passive paths of up to five points, by gain per point, as PoB's node power does it
+-- (CalcsTab:PowerBuilder) but for whole paths. Suggested paths don't share passives.
+function handlers.passiveSuggestions(args)
+	-- one plain calculation per path: PoB's misc calculator also rolls up Full DPS here, many times slower
+	local calcs = build.calcsTab.calcs
+	local function output(override)
+		local env = calcs.initEnv(build, "CALCULATOR", override)
+		env.override = override
+		calcs.perform(env)
+		return env.player.output
+	end
+	local base = worth(output({ }), args.by)
+	if base < 1 then return { } end
+	local found = { }
+	for id, node in pairs(build.spec.nodes) do
+		local path = node.path
+		if not node.alloc and path and #path >= 1 and #path <= 5 and not node.ascendancyName and not node.isAttribute
+			and node.modKey ~= "" and (node.type == "Normal" or node.type == "Notable" or node.type == "Keystone") then
+			local add, ids = { }, { }
+			for _, step in ipairs(path) do
+				add[step] = true
+				table.insert(ids, step.id)
+			end
+			local gain = (worth(output({ addNodes = add }), args.by) / base - 1) * 100
+			if gain >= 0.5 then table.insert(found, { id = id, name = node.dn, gain = gain, points = #path, path = ids }) end
+		end
+	end
+	recalc()
+	table.sort(found, function(a, b)
+		local x, y = a.gain / a.points, b.gain / b.points
+		if x ~= y then return x > y end
+		return a.id < b.id
+	end)
+	local rows, used = { }, { }
+	for _, row in ipairs(found) do
+		local free = true
+		for _, id in ipairs(row.path) do free = free and not used[id] end
+		if free then
+			for _, id in ipairs(row.path) do used[id] = true end
+			table.insert(rows, row)
+			if #rows == 3 then break end
+		end
+	end
+	-- picked by gain per point, listed by total gain
+	table.sort(rows, function(x, y) return x.gain > y.gain end)
+	return rows
+end
+
+local function rollSum(line)
+	local sum = 0
+	mapRolls(line, function(_, _, hi) sum = sum + hi; return "" end)
+	return sum
+end
+
+-- `raw` with the stat `line`: appended, or in place of the affix the item already has of it. Nil when that
+-- affix already rolls as high. Implicits and runes don't count: an affix stacks with them.
+local function withStat(raw, line)
+	local lines, key, skip, found = { }, modKey(line), nil, false
+	for text in (raw .. "\n"):gmatch("([^\n]*)\n") do
+		if skip == 0 and not found and modKey(text) == key then
+			local have, range = StripEscapes(text):gsub("%b{}", ""), tonumber(text:match("{range:([%d%.]+)}"))
+			if range then have = itemLib.applyRange(have, range) end
+			if rollSum(line) <= rollSum(have) then return nil end
+			text, found = line, true
+		elseif skip and skip > 0 then
+			skip = skip - 1
+		end
+		skip = skip or tonumber(text:match("^Implicits: (%d+)"))
+		table.insert(lines, text)
+	end
+	if not found then table.insert(lines, line) end
+	return table.concat(lines, "\n")
+end
+
+-- The stats that would help most on this item: each one the "add stat" list offers, at its highest roll,
+-- added to the item in `slot`, or raising the item's own roll of it. shortcut: ignores the prefix/suffix limit, so a full item may have no room.
+function handlers.itemSuggestions(args)
+	local item = itemById(args.id)
+	local calcs = build.calcsTab.calcs
+	local function score(candidate)
+		local env = calcs.initEnv(build, "CALCULATOR", { repSlotName = args.slot, repItem = candidate })
+		calcs.perform(env)
+		return worth(env.player.output, args.by)
+	end
+	local base = score(item)
+	if base < 1 then return { } end
+	local raw, rows = item:BuildRaw(), { }
+	for _, option in ipairs(handlers.affixOptions(args)) do
+		local line = option.label:gsub("%((%-?[%d%.]+)%-(%-?[%d%.]+)%)", "%2")
+		local text = withStat(raw, line)
+		local ok, changed = pcall(parseItem, text)
+		if text and ok then
+			local gain = (score(changed) / base - 1) * 100
+			if gain >= 0.1 then table.insert(rows, { text = line, gain = gain, item = text }) end
+		end
+	end
+	table.sort(rows, function(a, b) return a.gain > b.gain or (a.gain == b.gain and a.text < b.text) end)
+	while #rows > 6 do table.remove(rows) end
+	recalc()
+	return rows
+end
+
 function handlers.skillDps()
 	local calcFunc = build.calcsTab:GetMiscCalculator()
 	local result = { }

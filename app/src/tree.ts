@@ -99,6 +99,7 @@ export class TreeView {
   private state?: TreeState;
   private alloc = new Set<number>();
   private hover?: TreeNode;
+  private suggested = new Set<number>(); // a suggested path, ringed in green
   private lastPointer?: MouseEvent;
   private sprites = new Sprites(() => this.redraw());
   // view transform: screen = world * scale + offset (CSS pixels)
@@ -169,7 +170,13 @@ export class TreeView {
     this.fit();
   }
 
+  highlight(ids: number[] = []) {
+    this.suggested = new Set(ids);
+    this.redraw();
+  }
+
   setState(state: TreeState) {
+    this.suggested.clear();
     this.state = state;
     this.alloc = new Set(state.alloc);
     this.setHover(this.hover, this.lastPointer); // refresh tooltip hint (allocate ↔ deallocate)
@@ -338,6 +345,23 @@ export class TreeView {
       }
       ctx.globalAlpha = 1;
     }
+
+    if (!this.suggested.size) return;
+    ctx.beginPath();
+    for (const [a, b, r] of this.edges) {
+      const [s, t] = [this.suggested.has(a.id), this.suggested.has(b.id)];
+      if ((s && (t || this.alloc.has(b.id))) || (t && this.alloc.has(a.id))) this.edgePath(a, b, r);
+    }
+    for (const id of this.suggested) {
+      const n = this.byId.get(id);
+      if (!n) continue;
+      const radius = Math.max(n.frameSize ?? RADIUS[n.type], 6 * px);
+      ctx.moveTo(n.x + radius, n.y);
+      ctx.arc(n.x, n.y, radius, 0, Math.PI * 2);
+    }
+    ctx.lineWidth = Math.max(14, 3 * px);
+    ctx.strokeStyle = "#7fd17f";
+    ctx.stroke();
   }
 
   private drawBackgrounds(visible: (x: number, y: number, r?: number) => boolean) {

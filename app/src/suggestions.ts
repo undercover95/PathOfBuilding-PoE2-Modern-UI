@@ -24,15 +24,17 @@ export function scheduleSuggestions(call: Call, changed: (advice?: Advice | "loa
 }
 
 /** Suggestion cards for the main skill's card. */
-export function adviceNodes(call: Call, advice: Advice, selected: string | undefined, compare: (gemId: string, args: Record<string, unknown>) => void): HTMLElement[] {
+export function adviceNodes(call: Call, advice: Advice, selected: string | undefined, compare: (gemId: string, args: Record<string, unknown>) => void, peek: (art: HTMLElement, gemId: string, name: string, icon?: string) => void): HTMLElement[] {
   const { rows = [], replace, group } = advice;
   return rows.map((r) => {
     const icon = iconUrl(r.gemId);
     const title = h("strong", {}, r.name);
+    const art = icon ? h("img", { className: "fact-icon", src: icon, alt: "" }) : h("span", { className: "fact-icon" });
+    peek(art, r.gemId, r.name, icon); // the gem itself, over its icon
     const card = h(
       "button",
       { type: "button", className: `suggestion card${r.gemId === selected ? " selected" : ""}`, ariaPressed: String(r.gemId === selected) },
-      icon ? h("img", { className: "fact-icon", src: icon, alt: "" }) : h("span", { className: "fact-icon" }),
+      art,
       title,
       h("b", {}, `+${Math.round(r.gain)}%`),
       h("span", { className: "muted" }, replace ? `Replaces ${replace.name}` : "Add to your main skill"),

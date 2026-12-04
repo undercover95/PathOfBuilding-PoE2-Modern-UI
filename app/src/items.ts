@@ -5,6 +5,7 @@
 import { confirmButton, h, keepOpenOnHover, wheelScrolls } from "./dom";
 import { stripCodes, tooltipNodes, type TipLine } from "./pobtext";
 import { itemArtUrl } from "./itemart";
+import { Advisor, gain } from "./advisor";
 
 export type EquipSlot = { name: string; label: string; itemId?: number };
 export type Item = { id: number; name: string; base?: string; rarity: string; fits: string[]; equipped: string[] };
@@ -14,6 +15,7 @@ type Preview = { lines: TipLine[]; rarity: string; skills?: TipLine[][] }; // sk
 type Focused = { line: string; caret: number; draft?: string }; // draft: typed but not yet valid
 type Decorate = (lines: TipLine[], focused?: Focused) => void;
 type WithAdded = { addedItemId?: number };
+type StatRow = { text: string; gain: number; item: string }; // item: its text with the stat added
 
 const RARITY: Record<string, string> = { NORMAL: "normal", MAGIC: "magic", RARE: "rare", UNIQUE: "unique", RELIC: "unique" };
 
@@ -120,6 +122,9 @@ export function toGameText(raw: string) {
 export class ItemsView {
   private eq: Equipment = { slots: [], items: [] };
   private slot?: string;
+  private advisor = new Advisor<StatRow>((by) => this.call("itemSuggestions", { id: this.itemId, slot: this.slot, by }, true), () => this.draw());
+  private advised = ""; // the slot and item the advice is about
+  private tried?: string; // the advised stat whose impact is shown
   private itemId?: number;
   private editing?: { id: number; lines: string[]; saved: string };
   private starting?: number; // item whose text is being fetched to edit it
@@ -210,6 +215,7 @@ export class ItemsView {
 
   render(eq: Equipment) {
     this.eq = eq;
+    this.advisor.clear();
     this.hoverCache.clear(); // stats may have changed
     // keep the selection when it still makes sense, else fall back to the slot's equipped item
     if (!eq.slots.some((s) => s.name === this.slot)) this.slot = (eq.slots.find((s) => s.itemId) ?? eq.slots[0])?.name;
@@ -370,6 +376,31 @@ export class ItemsView {
     return tile;
   }
 
+  /** Which stats to look for on the next item in this slot, judged on the selected one. */
+  private statAdvice() {
+    const about = `${this.slot}|${this.itemId}`;
+    if (about !== this.advised) (this.advisor.clear(), (this.tried = undefined));
+    this.advised = about;
+    if (!this.slot || !this.itemId) return null;
+    return this.advisor.block("Stats to look for", (row) => this.statCard(row));
+  }
+
+  /** Click shows the main skill with this stat added to the saved item; click again to stop. */
+  private statCard(row: StatRow) {
+    const on = this.tried === row.text;
+    const card = h("button", { type: "button", className: `stat-advice card${on ? " selected" : ""}`, ariaPressed: String(on), title: "Click to see the effect on your main skill" }, h("span", {}, row.text), gain(row));
+    // marked in place: redrawing the sheet would let the editor's own preview replace this one
+    card.onclick = () => {
+      this.tried = this.tried === row.text ? undefined : row.text;
+      for (const other of card.parentElement!.querySelectorAll(".stat-advice")) {
+        other.classList.toggle("selected", other === card && !!this.tried);
+        other.setAttribute("aria-pressed", String(other === card && !!this.tried));
+      }
+      this.impact(this.tried && this.slot ? { text: row.item, slot: this.slot } : undefined);
+    };
+    return card;
+  }
+
   private versionsColumn() {
     const col = h("div", { className: "versions", role: "group", ariaLabel: "Versions" });
     // number versions that share a name, so copies are told apart
@@ -412,6 +443,8 @@ export class ItemsView {
         h("span", { className: "muted small" }, "Paste and evaluate"),
       ),
     );
+    const advice = this.statAdvice();
+    if (advice) col.append(advice);
     return col;
   }
 
