@@ -11,7 +11,7 @@
     <header>
       <nav id="builds" class="builds" aria-label="Builds"></nav>
       <div class="actions">
-        <span id="pob-version" class="pob-version" title="The Path of Building 2 version that does the calculations"></span>
+        <span id="app-version" class="version" title="Version of this app"></span>
         <button type="button" id="open-settings" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
       </div>
     </header>
@@ -30,7 +30,7 @@
               <option value="1.5">150%</option>
             </select>
           </div>
-          <p id="ui-scale-help" class="muted small">Size of all text and controls.</p>
+          <p id="ui-scale-help" class="muted small">Size of all text and controls. Smaller windows shrink them a little more.</p>
         </div>
         <div class="setting">
           <div class="setting-row">
@@ -74,6 +74,7 @@
 
     <main hidden>
       <aside aria-label="Character">
+        <button type="button" class="side-toggle" data-side="left"></button>
         <h2>Character</h2>
         <div id="character" class="character"></div>
         <section id="warnings" aria-label="Problems with this build" hidden></section>
@@ -108,6 +109,7 @@
       </div>
 
       <aside class="insights" aria-label="Performance">
+        <button type="button" class="side-toggle" data-side="right"></button>
         <section class="performance" aria-labelledby="performance-title">
           <h2 id="performance-title">Performance</h2>
           <p id="enemy-note" class="muted small"></p>
@@ -119,6 +121,9 @@
       </aside>
     </main>
 
-    <div id="status" role="status">Starting calculation engine…</div>
+    <footer>
+      <div id="status" role="status">Starting calculation engine…</div>
+      <span id="pob-version" class="version" title="The Path of Building 2 version that does the calculations"></span>
+    </footer>
   </body>
 </html>

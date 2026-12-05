@@ -304,6 +304,7 @@ function passiveCard(row: PassiveRow) {
 }
 
 declare const __POB_VERSION__: string; // set by vite.config.ts
+declare const __APP_VERSION__: string;
 
 let wantedLevel: number | undefined; // typed or stepped to, not yet calculated
 
@@ -406,7 +407,18 @@ async function showExported(path: string) {
 // and canvases stay sharp. Saved in the app's settings.json (Rust load_settings / save_setting).
 async function setupUiScale() {
   const select = $<HTMLSelectElement>("ui-scale");
-  const apply = () => getCurrentWebview().setZoom(Number(select.value)).catch((e) => console.warn("zoom failed:", e));
+  // a window narrower than 1440px shows everything a little smaller, down to 85%, on top of the chosen size
+  let zoom = 1;
+  const apply = () => {
+    const width = window.innerWidth * zoom; // as it would be unzoomed
+    const next = Number(select.value) * Math.max(0.85, Math.min(1, Math.round((width / 1440) * 20) / 20));
+    getCurrentWebview().setZoom(next).then(() => (zoom = next), (e) => console.warn("zoom failed:", e));
+  };
+  let resizing = 0;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizing);
+    resizing = window.setTimeout(apply, 200);
+  });
   select.onchange = () => {
     apply();
     invoke("save_setting", { key: "uiScale", value: Number(select.value) }).catch((e) => console.warn("couldn't save text size:", e));
@@ -419,6 +431,21 @@ async function setupUiScale() {
 
 window.addEventListener("DOMContentLoaded", () => {
   setupUiScale();
+  // either sidebar folds to a thin strip; remembered for next time
+  for (const button of document.querySelectorAll<HTMLButtonElement>(".side-toggle")) {
+    const side = button.dataset.side!;
+    const name = side === "left" ? "character" : "performance";
+    const set = (closed: boolean) => {
+      document.querySelector("main")!.classList.toggle(`${side}-closed`, closed);
+      button.textContent = closed === (side === "left") ? "»" : "«";
+      button.title = `${closed ? "Show" : "Hide"} the ${name} sidebar`;
+      button.ariaLabel = button.title;
+      button.ariaExpanded = String(!closed);
+      localStorage.setItem(`${side}Closed`, closed ? "1" : "");
+    };
+    button.onclick = () => set(button.ariaExpanded === "true");
+    set(!!localStorage.getItem(`${side}Closed`));
+  }
   const showExportDir = (dir?: string | null) => {
     $("export-dir").textContent = dir || "Downloads";
     $("export-reset").hidden = !dir;
@@ -486,6 +513,7 @@ window.addEventListener("DOMContentLoaded", () => {
     await classPicker($("start-classes"), data, (className, ascendancy) => (classDialog.close(), void builds.start(undefined, undefined, className, ascendancy)));
   };
   $("pob-version").textContent = `PoB v${__POB_VERSION__}`;
+  $("app-version").textContent = `v${__APP_VERSION__}`;
 
   $<HTMLInputElement>("open-file").onchange = async (e) => {
     const input = e.target as HTMLInputElement;

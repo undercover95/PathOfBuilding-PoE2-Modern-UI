@@ -7,6 +7,8 @@ const host = process.env.TAURI_DEV_HOST;
 // the engine is the vendor/ submodule, so its manifest names the version in use
 const pobVersion = /<Version number="([^"]+)"/.exec(readFileSync("../vendor/PathOfBuilding-PoE2/manifest.xml", "utf8"))?.[1] ?? "?";
 
+const appVersion: string = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8")).version;
+
 // https://vite.dev/config/
 export default defineConfig(() => ({
 
@@ -14,7 +16,7 @@ export default defineConfig(() => ({
   //
   // 1. prevent Vite from obscuring rust errors
   clearScreen: false,
-  define: { __POB_VERSION__: JSON.stringify(pobVersion) },
+  define: { __POB_VERSION__: JSON.stringify(pobVersion), __APP_VERSION__: JSON.stringify(appVersion) },
   // 2. tauri expects a fixed port, fail if that port is not available
   server: {
     port: 1420,

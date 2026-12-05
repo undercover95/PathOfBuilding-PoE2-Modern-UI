@@ -56,9 +56,18 @@ See the picture at the top.
 
 ### Settings and export
 
-Choose the text size and the folder **Export to XML file** saves to. The top bar shows which PoB version does the calculations.
+Choose the text size and the folder **Export to XML file** saves to. The status bar shows which PoB version does the calculations; the app's own version is in the top bar.
 
 ![Settings](docs/screenshots/settings.jpg)
+
+## Credits
+
+- [Path of Building PoE2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2) by the Path of Building Community (MIT): the calculation engine, game data and passive tree art.
+- [RePoE](https://repoe-fork.github.io/poe2/): gem icons and item pictures.
+- [LuaJIT](https://luajit.org/) (MIT): runs the engine.
+- [Tauri](https://tauri.app/): the desktop shell.
+
+Game art and data belong to Grinding Gear Games.
 
 ## Build and run
 
