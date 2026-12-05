@@ -36,7 +36,7 @@ export function adviceNodes(call: Call, advice: Advice, selected: Set<string>, c
       { type: "button", className: `suggestion card${selected.has(r.gemId) ? " selected" : ""}`, ariaPressed: String(selected.has(r.gemId)) },
       art,
       title,
-      h("b", {}, `+${Math.round(r.gain)}%`),
+      h("b", {}, `+${Math.round(r.gain)}% `, h("small", {}, "DPS")),
       h("span", { className: "muted" }, replace ? `Replaces ${replace.name}` : "Add to your main skill"),
     );
     const args = { group, gemId: r.gemId, replace: replace?.index };

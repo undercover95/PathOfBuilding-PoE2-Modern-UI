@@ -153,11 +153,11 @@ button:disabled { opacity: .6; cursor: default; }
 .small { font-size: 12px; }
 select { font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; }
 
-.suggestion { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 2px 10px; align-items: center; width: 100%; margin-top: 8px; padding: 8px 10px; text-align: left; }
-.suggestion .fact-icon { grid-row: span 2; --tone: var(--accent); }
-.suggestion strong { font: 14px Georgia, serif; }
-.suggestion b { font-size: 15px; color: #7fd17f; }
-.suggestion span.muted { grid-column: 2 / -1; }
+.suggestion { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 2px 10px; align-items: center; width: 100%; margin-top: 8px; padding: 8px 10px; text-align: left; }
+.suggestion .fact-icon { grid-row: span 3; --tone: var(--accent); }
+.suggestion strong { font: 14px Georgia, serif; overflow-wrap: anywhere; }
+.suggestion b { grid-column: 2; font-size: 15px; color: #7fd17f; }
+.suggestion span.muted { grid-column: 2; }
 .suggestion.selected { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 22%, var(--panel-2)); }
 .skill-advice { margin-top: 4px; padding-top: 8px; border-top: 1px solid #2c2a25; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; font-size: 12px; cursor: default; }
 .skill-advice > .card-label { grid-column: 1 / -1; }
@@ -517,16 +517,19 @@ aside .card:hover, aside .card:focus-visible { border-color: var(--tone, var(--a
 .advisor-by { padding: 3px 6px; }
 .advisor-by.on { border-color: var(--accent); color: var(--accent); }
 .advisor p { margin: 0; }
-.advisor .suggestion { grid-template-columns: minmax(0, 1fr) auto; margin-top: 0; }
-.advisor .suggestion span.muted { grid-column: 1 / -1; }
+.advisor-fold { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }
+.advisor-fold span { font-size: 11px; line-height: 1; padding: 4px; }
+.advisor-fold:hover span { color: var(--text); }
+.advisor .suggestion { grid-template-columns: minmax(0, 1fr); margin-top: 0; }
+.advisor .suggestion b, .advisor .suggestion span.muted { grid-column: 1; }
 .advisor b { color: #7fd17f; }
 .stat-advice { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 8px; }
-.tree-advice { position: absolute; top: 10px; right: 10px; z-index: 1; width: 230px; padding: 12px; }
+.tree-advice { position: absolute; top: 10px; right: 10px; z-index: 1; width: 230px; display: grid; gap: 10px; align-content: start; }
 
 /* a card inside a card (or an advice list): sunk into its parent, with a full outline of its own */
 .card .card:not(.selected), .advisor .card { background: var(--bg); border-color: #3b4252; border-top-color: var(--tone, var(--accent)); box-shadow: 0 2px 6px #0006; }
 .card .card:hover, .card .card:focus-visible, .advisor .card:hover { border-color: var(--tone, var(--accent)); }
-.tree-advice .advisor { gap: 10px; }
+.tree-advice .advisor { gap: 10px; padding: 12px; }
 .tree-advice .advisor-bys { gap: 6px; }
 .tree-advice .suggestion { padding: 10px 12px; gap: 6px 10px; }
 .item-sheet .advisor { gap: 10px; margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
@@ -535,20 +538,22 @@ aside .card:hover, aside .card:focus-visible { border-color: var(--tone, var(--a
 button.stat-advice { width: 100%; padding: 10px 12px; gap: 12px; text-align: left; line-height: 1.35; }
 .advisor .suggestion.selected, .advisor .stat-advice.selected { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 22%, var(--panel-2)); }
 .tree-advice { max-height: calc(100% - 20px); overflow-y: auto; }
-.tree-advice .advisor + .advisor { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
 .stat-advice small { display: block; margin-top: 3px; font-size: 11px; }
 .rune-art { flex: none; width: 36px; height: 36px; }
 .rune-art img { width: 100%; height: 100%; object-fit: contain; }
 .rune-art + span { flex: 1; }
-.advisor .suggestion.jewel-stat { grid-template-columns: 36px minmax(0, 1fr) auto; }
+.advisor .suggestion.jewel-stat { grid-template-columns: 36px minmax(0, 1fr); }
 .jewel-art { grid-row: span 2; display: flex; flex-wrap: wrap; justify-content: center; align-content: center; width: 36px; }
 .jewel-art img { width: 36px; height: 36px; object-fit: contain; }
 .jewel-art.many img { width: 18px; height: 18px; }
 .jewel-art img:not([src]) { visibility: hidden; }
-.jewel-stat strong { grid-column: 2 / -1; grid-row: 1; }
-.jewel-stat .jewel-art { grid-column: 1; grid-row: 1 / 3; }
+.jewel-stat strong { grid-column: 2; grid-row: 1; }
+.jewel-stat .jewel-art { grid-column: 1; grid-row: 1 / 4; }
 .advisor .jewel-stat span.muted { grid-column: 2; grid-row: 2; }
-.jewel-stat b { grid-column: 3; grid-row: 2; }
+.advisor .jewel-stat b { grid-column: 2; grid-row: 3; }
 .fact.stats { --tone: #9a8fd0; }
 .fact-row { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; color: var(--muted); }
 .fact-row b { color: var(--text); font-variant-numeric: tabular-nums; }
+.suggestion b, .stat-advice b { white-space: nowrap; }
+.stat-advice b { text-align: right; }
+.suggestion b small, .stat-advice b small { display: inline; font: 11px system-ui, sans-serif; opacity: 0.8; }

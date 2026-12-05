@@ -261,7 +261,9 @@ const jewels = new Advisor<JewelRow>((by) => call("jewelSuggestions", { by }, tr
 let picked: PassiveRow | undefined;
 
 function drawPassives() {
-  $("tree-advice").replaceChildren(passives.block("Next suggested passives", passiveCard), jewels.block("Jewel stats to look for", jewelCard));
+  const blocks = [passives.block("Next suggested passives", passiveCard), jewels.block("Jewel stats to look for", jewelCard, 3, true)];
+  for (const block of blocks) block.classList.add("card");
+  $("tree-advice").replaceChildren(...blocks);
 }
 
 function jewelCard(row: JewelRow) {

@@ -1482,7 +1482,6 @@ function handlers.jewelSuggestions(args)
 		end
 	end
 	table.sort(stats, function(a, b) return a.gain > b.gain or (a.gain == b.gain and a.name < b.name) end)
-	while #stats > 5 do table.remove(stats) end
 	recalc()
 	return stats
 end
