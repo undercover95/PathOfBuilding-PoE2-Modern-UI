@@ -52,7 +52,19 @@ See the picture at the top.
 - Edit stat values, add stats from a searchable list and change runes, with the effect shown before saving.
 - Suggestions for the stats and runes that would help most.
 
-![Item editor](docs/screenshots/item-editor.jpg)
+![Item editor with suggested stats](docs/screenshots/item-editor.jpg)
+
+Edits apply live: the main skill shows each number before and after, before you save. Here one added stat raises Hit DPS from 853 to 922.
+
+![Live item edit and its effect on the main skill](docs/screenshots/item-live-edit.jpg)
+
+Search the stats that can roll on the item's base.
+
+![Adding a stat](docs/screenshots/item-add-stat.jpg)
+
+Pick a rune or soul core by name or effect.
+
+![Changing a rune](docs/screenshots/item-runes.jpg)
 
 ### Settings and export
 
