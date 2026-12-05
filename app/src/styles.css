@@ -32,12 +32,16 @@ header .builds { display: flex; align-items: stretch; gap: 6px; min-width: 0; ov
 .build-open strong, .build-open span { grid-column: 2; }
 .build-art { grid-column: 1; grid-row: 1 / span 2; align-self: center; width: 34px; height: 34px; border-radius: 50%; object-fit: cover; }
 .build-tab.on .build-open strong { color: var(--accent); }
-.build-close { margin-right: 4px; padding: 2px 6px; font-size: 11px; color: var(--muted); background: transparent; border-color: transparent; }
-.build-close:hover { color: var(--danger); border-color: var(--danger); }
+.build-close { margin-right: 4px; flex: none; width: 24px; height: 24px; display: grid; place-items: center; padding: 0; font-size: 11px; color: var(--muted); background: transparent; border-color: transparent; }
+.build-close:hover, #delete-build:hover { color: var(--danger); border-color: var(--danger); }
+#delete-build { color: var(--muted); background: transparent; border-color: transparent; white-space: nowrap; }
+.build-close svg { display: block; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .build-add { flex: none; font-size: 18px; padding: 0 14px; color: var(--accent); background: transparent; border-style: dashed; }
 .build-bar { display: flex; align-items: center; gap: 12px; padding: 6px 16px; background: var(--panel); border-bottom: 1px solid var(--border); }
 .build-bar #build-name { width: 240px; font-weight: 600; }
 .build-bar .spacer { flex: 1; }
+.build-bar > button:not(#ascendancy) { display: inline-flex; align-items: center; gap: 6px; }
+.build-bar > button:not(#ascendancy) svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .build-bar button { white-space: nowrap; flex: none; }
 .build-bar[hidden], .start[hidden], main[hidden] { display: none; }
 .start { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 12px; }
@@ -133,6 +137,11 @@ dialog {
   background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 16px 20px;
 }
 dialog::backdrop { background: rgba(0, 0, 0, .6); }
+dialog.popup { width: min(420px, calc(100vw - 32px)); }
+.popup-body { margin: 8px 0 16px; line-height: 1.45; overflow-wrap: anywhere; }
+.popup-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.popup-actions button.danger { color: var(--danger); border-color: var(--danger); font-weight: 600; }
+.popup-actions button.danger:hover { background: rgba(255, 107, 107, .15); }
 .dialog-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 .dialog-head h2 { margin: 0; font-size: 16px; text-transform: none; letter-spacing: 0; color: var(--text); }
 .dialog-head button { padding: 2px 8px; }

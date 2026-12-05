@@ -5,6 +5,7 @@
 import { adviceNodes, type Advice } from "./suggestions";
 import { confirmButton, explain, h, hideExplanation, keepOpenOnHover, wheelScrolls } from "./dom";
 import { colored, stripCodes, tooltipNodes, type TipLine } from "./pobtext";
+import { ask } from "./popup";
 
 export type Attr = "str" | "dex" | "int";
 
@@ -448,8 +449,8 @@ export class SkillsView {
         type: "button",
         className: "chip danger",
         textContent: "Remove",
-        onclick: () => {
-          if (confirm(`Remove ${title}?`)) this.call("removeSkillGroup", { group: g.index }).then(done);
+        onclick: async () => {
+          if (await ask("Remove skill", `Remove ${title}?`, "Remove")) this.call("removeSkillGroup", { group: g.index }).then(done);
         },
       });
     if (active) return this.openGem(anchor, g, active, [onOff, remove]);

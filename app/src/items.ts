@@ -3,6 +3,7 @@
 // stat comparison, so unsaved edits show their impact on the build before saving.
 
 import { confirmButton, explain, h, keepOpenOnHover, wheelScrolls } from "./dom";
+import { ask } from "./popup";
 import { stripCodes, tooltipNodes, type TipLine } from "./pobtext";
 import { itemArtUrl } from "./itemart";
 import { Advisor, gain } from "./advisor";
@@ -268,9 +269,9 @@ export class ItemsView {
     return this.eq.items.filter((i) => i.fits.includes(slot) && (i.equipped.length === 0 || i.equipped.includes(slot)));
   }
 
-  private select(slot: string | undefined, itemId: number | undefined): void {
+  private async select(slot: string | undefined, itemId: number | undefined): Promise<void> {
     const dirty = this.editing && this.editing.lines.join("\n") !== this.editing.saved;
-    if (dirty && itemId !== this.editing!.id && !confirm("Discard your unsaved item edits?")) return;
+    if (dirty && itemId !== this.editing!.id && !(await ask("Unsaved changes", "Discard your unsaved item edits?", "Discard"))) return;
     if (itemId !== this.editing?.id) this.editing = undefined;
     this.open = true;
     this.slot = slot;
@@ -297,16 +298,16 @@ export class ItemsView {
   }
 
   /** Close the sheet before another build is shown; false if the user keeps their unsaved edits. */
-  leave() {
-    if (this.open) this.close();
+  async leave() {
+    if (this.open) await this.close();
     if (this.open) return false;
     this.slot = this.itemId = undefined;
     return true;
   }
 
-  private close() {
+  private async close() {
     const dirty = this.editing && this.editing.lines.join(String.fromCharCode(10)) !== this.editing.saved;
-    if (dirty && !confirm("Discard your unsaved item edits?")) return;
+    if (dirty && !(await ask("Unsaved changes", "Discard your unsaved item edits?", "Discard"))) return;
     this.editing = undefined;
     this.open = this.pasting = false;
     this.draw();
@@ -333,7 +334,7 @@ export class ItemsView {
       body,
     );
     // Esc closes the sheet, unless the editor or paste box already used it
-    sheet.addEventListener("keydown", (e) => e.key === "Escape" && !e.defaultPrevented && this.close());
+    sheet.addEventListener("keydown", (e) => e.key === "Escape" && !e.defaultPrevented && (e.preventDefault(), void this.close()));
     this.root.replaceChildren(...under, sheet);
     // the sheet keeps its size (full height if just opened) until the preview is in
     if (sheet.querySelector(".item-panel .loading")) sheet.style.height = height ? `${height}px` : "70%";

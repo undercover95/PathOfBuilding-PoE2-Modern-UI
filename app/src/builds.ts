@@ -3,6 +3,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { h } from "./dom";
+import { ask } from "./popup";
 
 export type BuildMeta = { className: string; ascendClassName: string; warnings?: string[] };
 export type Build = { id: string; name?: string; className?: string; ascendClassName?: string; xml?: string }; // no xml: not started yet
@@ -13,6 +14,13 @@ type Store = { active: string; builds: Build[] };
 const TOO_MANY_GROUPS = /too many gem groups allocated[.] Max allowed is ([0-9]+)[.] You have ([0-9]+)/;
 
 const empty = (): Build => ({ id: crypto.randomUUID() });
+
+/** A started build is deleted for good, so it gets a trash can; a blank tab is only closed. */
+function trashButton(title: string, ariaLabel: string, deletes: boolean, onclick: () => void) {
+  const button = h("button", { type: "button", className: "build-close", title, ariaLabel, onclick, textContent: deletes ? "" : "✕" });
+  if (deletes) button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3"/></svg>';
+  return button;
+}
 
 export class Builds {
   private list: Build[] = [];
@@ -26,7 +34,7 @@ export class Builds {
   constructor(
     private root: HTMLElement,
     private call: Call,
-    private leave: () => boolean, // false: the user keeps unsaved edits, don't switch
+    private leave: () => Promise<boolean>, // false: the user keeps unsaved edits, don't switch
     private show: (started: boolean) => void,
     private fail: (message: string) => void,
     private nameInput: HTMLInputElement,
@@ -109,7 +117,7 @@ export class Builds {
 
   select(id: string) {
     return this.run(async () => {
-      if (id === this.activeId || !this.leave()) return;
+      if (id === this.activeId || !(await this.leave())) return;
       await this.snapshot();
       this.activeId = id;
       await this.open();
@@ -117,12 +125,16 @@ export class Builds {
     });
   }
 
+  closeActive() {
+    return this.close(this.activeId);
+  }
+
   close(id: string) {
     return this.run(async () => {
       const at = this.list.findIndex((b) => b.id === id);
       const build = this.list[at];
-      if (!build || (id === this.activeId && !this.leave())) return;
-      if (build.xml && !confirm(`Close ${this.title(build)}? It is removed from the app.`)) return;
+      if (!build || (id === this.activeId && !(await this.leave()))) return;
+      if (build.xml && !(await ask("Delete build", `Delete ${this.title(build)}? This can't be undone.`, "Delete"))) return;
       if (id === this.engineId) this.engineId = undefined;
       this.list.splice(at, 1);
       if (!this.list.length) this.list.push(empty());
@@ -142,7 +154,7 @@ export class Builds {
   async start(xml?: string, name?: string, className?: string, ascendancy?: string) {
     let result: unknown;
     await this.run(async () => {
-      if (!this.leave()) return;
+      if (!(await this.leave())) return;
       await this.snapshot();
       this.engineId = undefined; // until the load succeeds, nothing may be saved from the engine
       this.loading = true;
@@ -155,9 +167,7 @@ export class Builds {
         this.loading = false;
       }
       const over = xml && (result as BuildMeta).warnings?.join(" ").match(TOO_MANY_GROUPS);
-      if (over && !confirm(`This build has ${over[2]} skill groups, the maximum is ${over[1]}. It probably contains skills from another character. Re-import in Path of Building with "Delete skills" ticked.
-
-Add it anyway?`)) {
+      if (over && !(await ask("Too many skill groups", `This build has ${over[2]} skill groups, the maximum is ${over[1]}. It probably contains skills from another character. Re-import in Path of Building with "Delete skills" ticked. Add it anyway?`, "Add anyway", "primary"))) {
         result = null;
         await this.open();
         return;
@@ -237,7 +247,7 @@ Add it anyway?`)) {
             h("strong", {}, this.title(b)),
             h("span", { className: "muted small" }, detail || "Not started"),
           ),
-          h("button", { type: "button", className: "build-close", textContent: "✕", title: "Close this build", ariaLabel: `Close ${this.title(b)}`, onclick: () => void this.close(b.id) }),
+          trashButton(b.xml ? "Delete this build" : "Close this tab", `${b.xml ? "Delete" : "Close"} ${this.title(b)}`, !!b.xml, () => void this.close(b.id)),
         );
       }),
       h("button", { type: "button", className: "build-add", textContent: "+", title: "New build", ariaLabel: "New build", onclick: () => void this.add() }),

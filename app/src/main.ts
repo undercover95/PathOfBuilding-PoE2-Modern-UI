@@ -459,6 +459,7 @@ window.addEventListener("DOMContentLoaded", () => {
   };
   builds = new Builds($("builds"), call, () => itemsView.leave(), show, showError, $<HTMLInputElement>("build-name"), classArtUrl);
   builds.init();
+  $("delete-build").onclick = () => void builds.closeActive();
 
   const classDialog = $<HTMLDialogElement>("class-dialog");
   $("class-close").onclick = () => classDialog.close();

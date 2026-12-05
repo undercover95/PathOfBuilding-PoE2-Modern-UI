@@ -167,7 +167,12 @@ fn save_builds(app: tauri::AppHandle, json: String) -> Result<(), String> {
     if !value["builds"].is_array() {
         return Err("refusing to save: no build list".into());
     }
-    write_atomic(&data_file(&app, "builds.json")?, &json)
+    write_atomic(&data_file(&app, "builds.json")?, &json)?;
+    // the single build of earlier versions now lives in builds.json; its old file must not outlive a delete
+    match std::fs::remove_file(current_build_path(&app)?) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("can't remove the old build file: {e}")),
+        _ => Ok(()),
+    }
 }
 
 /// Write the build into `dir` as "<name>.xml", never over an existing file.
