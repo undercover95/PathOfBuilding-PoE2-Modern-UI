@@ -303,6 +303,8 @@ function passiveCard(row: PassiveRow) {
   return card;
 }
 
+let wantedLevel: number | undefined; // typed or stepped to, not yet calculated
+
 function render(s: Summary) {
   picked = undefined;
   passives.clear();
@@ -310,7 +312,7 @@ function render(s: Summary) {
   drawPassives();
   current = s;
   builds.changed(s);
-  $<HTMLInputElement>("level").value = String(s.level);
+  $<HTMLInputElement>("level").value = String(wantedLevel ?? s.level); // an older answer must not rewind the field
   $("points").textContent = `${s.tree.used} passives · ${s.tree.ascUsed} ascendancy`;
   if (s.tree.version !== treeVersion) {
     // first load, or a build on another tree version was opened
@@ -496,7 +498,27 @@ window.addEventListener("DOMContentLoaded", () => {
     }
   };
 
-  $<HTMLInputElement>("level").onchange = (e) =>
-    call("setLevel", { level: Number((e.target as HTMLInputElement).value) }).catch(() => { });
+  // every arrow step is a change and each takes a full recalculation: send only where the steps stop
+  const level = $<HTMLInputElement>("level");
+  let levelTimer = 0;
+  const sendLevel = () => {
+    clearTimeout(levelTimer);
+    levelTimer = 0;
+    const sent = wantedLevel;
+    call("setLevel", { level: sent })
+      .catch(() => { })
+      .finally(() => {
+        if (wantedLevel !== sent) return; // a newer step is on its way
+        wantedLevel = undefined;
+        if (current) level.value = String(current.level); // what the engine accepted
+      });
+  };
+  level.onchange = () => {
+    wantedLevel = Number(level.value);
+    clearTimeout(levelTimer);
+    levelTimer = window.setTimeout(sendLevel, 350);
+  };
+  // leaving the field (say, for another build) must not apply the level there
+  level.onblur = () => levelTimer && sendLevel();
 
 });
