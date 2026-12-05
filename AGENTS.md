@@ -50,7 +50,7 @@ vendor/PathOfBuilding-PoE2/src (PoB, untouched)
 
 | Path | Created by | When |
 |---|---|---|
-| `sidecar/bin/` (`luajit.exe`, `lua51.dll`) | `msvcbuild.bat` in `sidecar/luajit-src/src` (see README) | after cloning |
+| `sidecar/bin/` (`luajit.exe`, `lua51.dll`) | `msvcbuild.bat` in `sidecar/luajit-src/src` (see README, "Build and run") | after cloning |
 | `app/public/tree-art/<version>/` | `tools/tree-art` (Rust; PoB's zstd DDS sprites → PNG + `manifest.json`) | after cloning and after PoB updates |
 | `app/public/gem-icons/` | `node tools/gem-icons/fetch.mjs` (RePoE icons, matched through PoB's `gameId`) | after cloning and after PoB updates |
 
@@ -78,5 +78,9 @@ Run commands from the repo root unless stated otherwise.
 ## Conventions
 
 - **Comments** explain why, in one line. Mark a known limit as `shortcut: <limit>, <when to upgrade>`.
-- **The README** lists every bridge command with its arguments. Update it when you add one.
+- **Bridge commands** are listed below. Update the list when you add one.
 - **Commits** go on `main`, with the PoB and LuaJIT submodule pins updated deliberately and nothing generated committed. Commit or push only when asked.
+
+## Bridge commands
+
+`ping`, `summary`, `newBuild {className?, ascendancy?}`, `loadXml {xml,name}`, `exportXml`, `addItem {text}`, `addSkill {text}`, `setMainSkill {index}`, `setLevel {level}`, `tree` (static geometry), `toggleNode {id, attribute?}`, `setAscendancy {ascendClassId}`. Skills: `gems` (PoE2 gem catalogue), `addSkillGroup {gemId}`, `removeSkillGroup {group}`, `removeAllSkills`, `setSkillGroup {group, enabled?, set1?, set2?, label?}`, `addGem {group, gemId}`, `removeGem {group, gem}`, `setGem {group, gem, level?, quality?, enabled?}`, `setMainSkill {group, skill?}`, `setMainSkillOption {option, value}`, `skillDps` (each skill as if main), `supportSuggestions` (supports that raise the main skill's DPS), `jewelSuggestions {by}`, `runeSuggestions {id, slot, by}`, `passiveSuggestions {by}` and `itemSuggestions {id, slot, by}` (best passive paths / item stats for `damage` or `survival`), `previewSupport {group, gemId, replace?}`, `applySupport {group, gemId, replace?}`, `encounter` (each skill against a pinnacle boss and normal monsters, with its reach). Items: `itemTooltip {id | text, slot?}` (PoB preview incl. stat impact; `text` previews unsaved edits), `itemText {id}`, `saveItem {id, text}`, `addItemVersion {text}`, `copyItem {id}`, `equipItem {slot, id?}`, `deleteItem {id}`, `removeAllItems`, `affixOptions {id}` (stats the "add stat" list offers), `previewStats {slot, text | id}` (main skill stats with that item, build unchanged).

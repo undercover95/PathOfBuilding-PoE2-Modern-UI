@@ -1,102 +1,98 @@
-# Path of Building Modern (proof of concept)
+# Path of Building PoE2 Modern UI
 
-A Tauri UI on top of the unmodified Path of Building PoE2 calculation engine, which runs headless in a LuaJIT sidecar process.
+A simpler, in-game-looking desktop interface for planning **Path of Exile 2** characters. All numbers come from [Path of Building PoE2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2): the app runs its unmodified calculation engine in the background and puts a new UI on top, aimed at players who find PoB overwhelming.
 
-```
-Tauri webview (app/src, TypeScript)
-   │ invoke("pob", {cmd, args})
-Rust (app/src-tauri/src/lib.rs) ── spawns, restarts on crash
-   │ JSON lines over stdin/stdout
-LuaJIT (sidecar/bin) running sidecar/bridge.lua
-   │ dofile("HeadlessWrapper.lua")
-PoB PoE2 source (vendor/PathOfBuilding-PoE2/src, untouched)
-```
+An unofficial fan project, not affiliated with Grinding Gear Games or the Path of Building community. Game art belongs to Grinding Gear Games.
 
-## Layout
+![Passive tree with suggestions](docs/screenshots/passive-tree.jpg)
 
-- `vendor/PathOfBuilding-PoE2` – upstream PoB checkout (update with `git pull`).
-- `sidecar/` – everything that runs the engine:
-  - `luajit-src/` – LuaJIT at commit `2460b3ff`, the one PoB's CI uses.
-  - `bin/` – `luajit.exe` + `lua51.dll` built from that source (not committed).
-  - `smoke.jsonl` – sample requests for testing the bridge.
-- `sidecar/bridge.lua` – the JSON protocol. Commands: `ping`, `summary`, `newBuild {className?, ascendancy?}`, `loadXml {xml,name}`, `exportXml`, `addItem {text}`, `addSkill {text}`, `setMainSkill {index}`, `setLevel {level}`, `tree` (static geometry), `toggleNode {id, attribute?}`, `setAscendancy {ascendClassId}`. Skills: `gems` (PoE2 gem catalogue), `addSkillGroup {gemId}`, `removeSkillGroup {group}`, `removeAllSkills`, `setSkillGroup {group, enabled?, set1?, set2?, label?}`, `addGem {group, gemId}`, `removeGem {group, gem}`, `setGem {group, gem, level?, quality?, enabled?}`, `setMainSkill {group, skill?}`, `setMainSkillOption {option, value}`, `skillDps` (each skill as if main), `supportSuggestions` (supports that raise the main skill's DPS), `jewelSuggestions {by}`, `runeSuggestions {id, slot, by}`, `passiveSuggestions {by}` and `itemSuggestions {id, slot, by}` (best passive paths / item stats for `damage` or `survival`), `previewSupport {group, gemId, replace?}`, `applySupport {group, gemId, replace?}`, `encounter` (each skill against a pinnacle boss and normal monsters, with its reach). Items: `itemTooltip {id | text, slot?}` (PoB preview incl. stat impact; `text` previews unsaved edits), `itemText {id}`, `saveItem {id, text}`, `addItemVersion {text}`, `copyItem {id}`, `equipItem {slot, id?}`, `deleteItem {id}`, `removeAllItems`, `affixOptions {id}` (stats the "add stat" list offers), `previewStats {slot, text | id}` (main skill stats with that item, build unchanged).
-- `app/src/items.ts` – Items (right half of the "Skills & items" tab): gear slots, item versions per slot, PoB preview with inline editing and live stat impact.
-- `app/src/skills.ts` – Skills (left half of the "Skills & items" tab: in-game style rows with support sockets, main skill options and stats).
-- `app/src/tree.ts` – canvas passive tree (drag to pan, wheel to zoom, click to allocate/deallocate; node positions come from PoB's own `PassiveTree` processing).
-- `app` – the Tauri app.
-- `tools/item-art/map.mjs` – writes `app/public/item-art/map.json` (which RePoE picture shows each base and unique).
-- `tools/gem-icons/fetch.mjs` – downloads gem icons into `app/public/gem-icons/` (see Run).
-- `tools/tree-art` – converts PoB's tree sprites into `app/public/tree-art/<version>/`.
+## Pros and cons
 
-## Run
+| Pros | Cons |
+|---|---|
+| Same calculations as Path of Building, which stays untouched | No installer yet: you build it from source |
+| Much less to learn: one screen for stats, tree, skills and items | Only built and run on Windows |
+| Says what to do next: passives, supports, stats, runes and jewels | Far fewer options than PoB, including most calculation settings |
+| Looks like the game: ascendancy art, gem icons, equipment layout | Path of Exile 2 only |
+| Works with PoB build files, both import and export | No share codes and no direct account import |
+| Never reads your account login | The tree has no search or jewel socketing |
 
-PoB and LuaJIT are git submodules, pinned to tested commits. On a fresh clone:
+## Features
+
+### Start a build
+
+Create a new character or import a PoB XML file. Several builds stay open as tabs and are saved automatically.
+
+![Start screen](docs/screenshots/start.jpg)
+
+Pick a class and see both of its ascendancy trees side by side.
+
+![New character screen](docs/screenshots/new-character.jpg)
+
+### Passive tree and performance
+
+- Click nodes to allocate them; drag to pan and scroll to zoom.
+- **Next suggested passives** and **Jewel stats to look for**, ranked for damage or survival.
+- Character stats, resistances, defence and recovery on the left.
+- **Performance** on the right: full DPS, hardest hitting skill, largest area, most projectiles and the biggest hit you survive.
+
+See the picture at the top.
+
+### Skills and items
+
+- Skills and support gems laid out as in game, with DPS per skill and per weapon set.
+- Suggested supports for your main skill: click to compare, double-click to apply.
+- Equipment slots with item art and rune sockets.
+
+![Skills and items](docs/screenshots/skills-and-items.jpg)
+
+### Item editor
+
+- Keep several versions of an item per slot, and paste an item from the game or a trade site to see if it is an upgrade.
+- Edit stat values, add stats from a searchable list and change runes, with the effect shown before saving.
+- Suggestions for the stats and runes that would help most.
+
+![Item editor](docs/screenshots/item-editor.jpg)
+
+### Settings and export
+
+Choose the text size and the folder **Export to XML file** saves to. The top bar shows which PoB version does the calculations.
+
+![Settings](docs/screenshots/settings.jpg)
+
+## Build and run
+
+Windows only. You need Node.js, Rust and the VS 2019 (or newer) C++ Build Tools.
 
 ```bash
 git clone --recurse-submodules <this repo>
 ```
 
-Then build LuaJIT into `sidecar/bin` (see "Rebuild LuaJIT" below). The built binaries and the tree art are not committed.
+1. Build LuaJIT, from a VS x64 developer prompt in `sidecar/luajit-src/src`:
 
-Next, generate the passive tree art. PoB ships it as zstd-compressed DDS texture arrays (BC1/BC7), which a webview can't load. Run this once, and again after updating PoB:
+   ```bat
+   set NoDefaultCurrentDirectoryInExePath=
+   msvcbuild.bat
+   if not exist ..\..\bin mkdir ..\..\bin
+   copy luajit.exe ..\..\bin\ && copy lua51.dll ..\..\bin\
+   ```
 
-```bash
-cd tools/tree-art && cargo build --release && cd ../.. && tools/tree-art/target/release/tree-art.exe vendor/PathOfBuilding-PoE2/src/TreeData app/public/tree-art
-```
+2. Generate the art (once, and again after updating PoB):
 
-This writes PNGs plus a `manifest.json` per tree version: about 350 MB for all five versions, 80 MB for the current one. These files are generated, so keep them out of git. Without them the tree still works, but draws plain shapes.
+   ```bash
+   cd tools/tree-art && cargo build --release && cd ../.. && tools/tree-art/target/release/tree-art.exe vendor/PathOfBuilding-PoE2/src/TreeData app/public/tree-art
+   node tools/gem-icons/fetch.mjs
+   node tools/item-art/map.mjs
+   ```
 
-Then download the gem icons (about 4 MB). They come from the RePoE data export (https://repoe-fork.github.io/poe2/) and are matched to PoB gems through the game metadata id PoB stores as `gameId`. Lineage supports use their item art. Run this again after updating PoB:
+3. Start the app:
 
-```bash
-node tools/gem-icons/fetch.mjs
-```
+   ```bash
+   cd app && npm install && npm run tauri dev
+   ```
 
-For item pictures in the Items tab, generate the name → art map once (about 360 KB). The images themselves are not downloaded in advance: the app loads each one from RePoE when an equipped item is shown, and keeps it in its cache:
+## How it works
 
-```bash
-node tools/item-art/map.mjs
-```
+The Tauri app (`app/`) talks to PoB's engine (`vendor/PathOfBuilding-PoE2`, unmodified) running headless in LuaJIT through `sidecar/bridge.lua`. See [AGENTS.md](AGENTS.md) for the code layout and bridge commands.
 
-The icons are written to `app/public/gem-icons/` and are not committed. Without them, gems show two-letter tiles. Hover text on gems comes from PoB's own gem tooltip, through the `gemTooltip` bridge command.
-
-```bash
-cd app && npm install && npm run tauri dev
-```
-
-## Your build is kept between sessions
-
-About a second after every change, the app saves your build tabs (each as PoB XML) to `%APPDATA%\dev.pobmodern.app\builds.json`, and restores them on the next start. **+** in the top bar adds a build.
-
-## Character import (through Path of Building)
-
-The top bar shows the version of PoB that does the calculations (from `vendor/PathOfBuilding-PoE2/manifest.xml`). New characters and imported XML files are kept in the app's own data folder.
-
-This app never reads PoB's settings or login token. To import a character from your account, do it in PoB, export it as an XML file and import that file here.
-
-## Test the sidecar without the UI
-
-Run from `vendor/PathOfBuilding-PoE2/src`. Each request line gets one response line:
-
-```bash
-../../../sidecar/bin/luajit.exe ../../../sidecar/bridge.lua < ../../../sidecar/smoke.jsonl
-```
-
-## Rebuild LuaJIT (Windows, VS 2019 Build Tools)
-
-Run from a VS x64 developer prompt in `sidecar/luajit-src/src`. If `NoDefaultCurrentDirectoryInExePath` is set, clear it first, because `msvcbuild.bat` runs `minilua` from the current folder:
-
-```bat
-set NoDefaultCurrentDirectoryInExePath=
-msvcbuild.bat
-if not exist ..\..\bin mkdir ..\..\bin
-copy luajit.exe ..\..\bin\ && copy lua51.dll ..\..\bin\
-```
-
-Close the app first: the running sidecar locks `bin\luajit.exe`, and the copy fails.
-
-## Known limits
-
-- Paths resolve from the source checkout, so there is no installer yet. LuaJIT, the bridge and the PoB source would need bundling as Tauri resources.
-- PoB share codes don't decode: the headless `Inflate`/`Deflate` are stubs.
-- The tree draws PoB's art: class and ascendancy backgrounds, the centre ring, icons, state frames and notable glows. Connectors are plain lines, not PoB's connector textures. Backgrounds are downscaled to 1024 px. The tree has no hover path preview, no per-node DPS/defence comparison, no search, no jewel socketing, no weapon-set allocation mode, and no keyboard control.
+Builds are saved automatically to `%APPDATA%\dev.poe2modernui.app\builds.json`.

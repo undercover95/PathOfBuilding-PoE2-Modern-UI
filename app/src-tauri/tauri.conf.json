@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Path of Building Modern",
+  "productName": "Path of Building PoE2 Modern UI",
   "version": "0.1.0",
-  "identifier": "dev.pobmodern.app",
+  "identifier": "dev.poe2modernui.app",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -13,7 +13,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "Path of Building Modern",
+        "title": "Path of Building PoE2 Modern UI",
         "width": 1280,
         "height": 820,
         "maximized": true

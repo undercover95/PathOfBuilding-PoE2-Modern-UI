@@ -94,12 +94,20 @@ async fn call_sidecar(state: &Pob, cmd: String, args: Value) -> Result<Value, St
     .map_err(|e| e.to_string())?
 }
 
-/// A file in the app's data folder (%APPDATA%\dev.pobmodern.app), which survives restarts.
+/// A file in the app's data folder (%APPDATA%\dev.poe2modernui.app), which survives restarts.
 fn data_file(app: &tauri::AppHandle, name: &str) -> Result<PathBuf, String> {
     use tauri::Manager;
     let dir = app.path().app_data_dir().map_err(|e| format!("no app data folder: {e}"))?;
+    adopt_old_folder(&dir).map_err(|e| format!("can't move your saved builds to {}: {e}", dir.display()))?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("can't create {}: {e}", dir.display()))?;
     Ok(dir.join(name))
+}
+
+/// The app's ID used to be dev.pobmodern.app: move that data folder over once, so builds survive the rename.
+fn adopt_old_folder(dir: &std::path::Path) -> std::io::Result<()> {
+    let old = dir.with_file_name("dev.pobmodern.app");
+    // moved, not copied: a deleted build must not live on in the old folder
+    if dir.exists() || !old.exists() { Ok(()) } else { std::fs::rename(old, dir) }
 }
 
 /// Write via a temporary file and rename, so a crash mid-write never leaves a truncated file.
@@ -242,6 +250,23 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_data_folder_moves_once() {
+        let root = std::env::temp_dir().join(format!("pobm-adopt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (old, new) = (root.join("dev.pobmodern.app"), root.join("dev.poe2modernui.app"));
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("builds.json"), "mine").unwrap();
+        adopt_old_folder(&new).unwrap();
+        assert_eq!(std::fs::read_to_string(new.join("builds.json")).unwrap(), "mine");
+        assert!(!old.exists());
+        // an existing new folder is never overwritten
+        std::fs::create_dir_all(&old).unwrap();
+        adopt_old_folder(&new).unwrap();
+        assert!(old.exists() && new.join("builds.json").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn export_cleans_the_name_and_never_overwrites() {
