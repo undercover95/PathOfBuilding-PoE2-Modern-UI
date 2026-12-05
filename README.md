@@ -70,13 +70,9 @@ About a second after every change, the app saves your build tabs (each as PoB XM
 
 ## Character import (through Path of Building)
 
-**Open standard PoB** starts the PoB 2 copy in `vendor/` (`app/src-tauri/src/pob_desktop.rs`), for comparing against it. New characters and imported XML files are kept in the app's own data folder.
+The top bar shows the version of PoB that does the calculations (from `vendor/PathOfBuilding-PoE2/manifest.xml`). New characters and imported XML files are kept in the app's own data folder.
 
-This app never reads PoB's settings or login token. To import a character from your account, do it in PoB, export it as an XML file and import that file here. Override:
-
-| Variable | Use |
-|---|---|
-| `POB_EXE` | Use another PoB .exe instead of the one in `vendor/` |
+This app never reads PoB's settings or login token. To import a character from your account, do it in PoB, export it as an XML file and import that file here.
 
 ## Test the sidecar without the UI
 

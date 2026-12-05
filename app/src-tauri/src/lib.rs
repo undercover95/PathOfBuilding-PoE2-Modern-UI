@@ -1,5 +1,3 @@
-mod pob_desktop;
-
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
@@ -193,12 +191,25 @@ fn write_new_xml(dir: &std::path::Path, name: &str, xml: &str) -> std::io::Resul
     unreachable!()
 }
 
-/// "Download" a build into the Downloads folder. Done here rather than by the webview so the UI gets the
-/// file's path and can show it.
+/// Ask for the folder exports go to and remember it; None if the user closes the window.
+#[tauri::command]
+async fn pick_export_folder(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let Some(folder) = app.dialog().file().blocking_pick_folder() else { return Ok(None) };
+    let path = folder.into_path().map_err(|e| e.to_string())?.display().to_string();
+    save_setting(app, "exportDir".into(), json!(path))?;
+    Ok(Some(path))
+}
+
+/// Save a build into the chosen export folder, or Downloads. Done here rather than by the webview so the UI
+/// gets the file's path and can show it.
 #[tauri::command]
 fn export_xml(app: tauri::AppHandle, name: String, xml: String) -> Result<String, String> {
     use tauri::Manager;
-    let dir = app.path().download_dir().map_err(|e| format!("can't find your Downloads folder: {e}"))?;
+    let dir = match read_settings(&app)?.get("exportDir").and_then(Value::as_str) {
+        Some(chosen) => PathBuf::from(chosen),
+        None => app.path().download_dir().map_err(|e| format!("can't find your Downloads folder: {e}"))?,
+    };
     write_new_xml(&dir, &name, &xml).map(|p| p.display().to_string()).map_err(|e| e.to_string())
 }
 
@@ -212,6 +223,7 @@ async fn pob(state: tauri::State<'_, Pob>, cmd: String, args: Option<Value>) -> 
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .manage(Pob::default())
         .invoke_handler(tauri::generate_handler![
             pob,
@@ -219,9 +231,9 @@ pub fn run() {
             load_builds,
             save_builds,
             export_xml,
+            pick_export_folder,
             load_settings,
-            save_setting,
-            pob_desktop::pob_desktop_run
+            save_setting
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

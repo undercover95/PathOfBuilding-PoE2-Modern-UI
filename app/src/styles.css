@@ -472,7 +472,15 @@ aside .card:hover, aside .card:focus-visible { border-color: var(--tone, var(--a
 /* never takes the pointer: covering the hovered tile would close and reopen the cards (blinking) */
 .hover-card.skill-peek { pointer-events: none; }
 .tile-name.one-line { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ui-scale { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.pob-version { align-self: center; font-size: 12px; color: var(--muted); }
+#open-settings { display: grid; place-items: center; padding: 4px 6px; }
+#open-settings svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.setting { padding: 12px 0; border-top: 1px solid var(--border); }
+.setting:last-child { padding-bottom: 0; }
+.setting p { margin: 4px 0 0; }
+.setting-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-weight: 600; }
+.setting-buttons { display: flex; gap: 6px; }
+.setting .setting-value { margin-top: 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); overflow-wrap: anywhere; }
 /* item art in inventory tiles: fills the tile like in game; text shows until it loads */
 .tile-art { position: absolute; inset: 3px; width: calc(100% - 6px); height: calc(100% - 6px); object-fit: contain; pointer-events: none; }
 .gear-tile.has-art .tile-name, .gear-tile.has-art .tile-glyph { display: none; }

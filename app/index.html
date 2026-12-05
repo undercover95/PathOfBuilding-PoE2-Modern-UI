@@ -11,18 +11,40 @@
     <header>
       <nav id="builds" class="builds" aria-label="Builds"></nav>
       <div class="actions">
-        <button id="open-pob" title="Start Path of Building">Open standard PoB</button>
-        <label class="ui-scale" title="Size of all text and controls">Text size
-          <select id="ui-scale">
-            <option value="0.9">90%</option>
-            <option value="1" selected>100%</option>
-            <option value="1.1">110%</option>
-            <option value="1.25">125%</option>
-            <option value="1.5">150%</option>
-          </select>
-        </label>
+        <span id="pob-version" class="pob-version" title="The Path of Building 2 version that does the calculations"></span>
+        <button type="button" id="open-settings" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
       </div>
     </header>
+
+    <dialog id="settings-dialog" class="popup" aria-labelledby="settings-title">
+      <form method="dialog">
+        <div class="dialog-head"><h2 id="settings-title">Settings</h2><button aria-label="Close">✕</button></div>
+        <div class="setting">
+          <div class="setting-row">
+            <label for="ui-scale">Text size</label>
+            <select id="ui-scale" aria-describedby="ui-scale-help">
+              <option value="0.9">90%</option>
+              <option value="1" selected>100%</option>
+              <option value="1.1">110%</option>
+              <option value="1.25">125%</option>
+              <option value="1.5">150%</option>
+            </select>
+          </div>
+          <p id="ui-scale-help" class="muted small">Size of all text and controls.</p>
+        </div>
+        <div class="setting">
+          <div class="setting-row">
+            <span>Export folder</span>
+            <span class="setting-buttons">
+              <button type="button" id="export-choose">Choose…</button>
+              <button type="button" id="export-reset" title="Save to Downloads again">Reset</button>
+            </span>
+          </div>
+          <p class="muted small">Where "Export to XML file" saves your builds.</p>
+          <p id="export-dir" class="setting-value small"></p>
+        </div>
+      </form>
+    </dialog>
 
     <div id="build-bar" class="build-bar" hidden>
       <input id="build-name" aria-label="Build name" title="Build name (click to rename)" maxlength="60" />

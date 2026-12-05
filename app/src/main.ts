@@ -303,6 +303,8 @@ function passiveCard(row: PassiveRow) {
   return card;
 }
 
+declare const __POB_VERSION__: string; // set by vite.config.ts
+
 let wantedLevel: number | undefined; // typed or stepped to, not yet calculated
 
 function render(s: Summary) {
@@ -395,7 +397,7 @@ function showError(message: string) {
 function showDownloaded(path: string) {
   const toast = $("toast");
   toast.replaceChildren(
-    h("span", {}, `✓ Downloaded ${path.split(/[\\/]/).pop()}`),
+    h("span", {}, `✓ Saved ${path.split(/[\\/]/).pop()}`),
     h("button", { type: "button", textContent: "Show in folder", onclick: () => void revealItemInDir(path).catch((e) => showError(`Couldn't open the folder: ${e}`)) }),
   );
   toast.hidden = false;
@@ -420,6 +422,18 @@ async function setupUiScale() {
 
 window.addEventListener("DOMContentLoaded", () => {
   setupUiScale();
+  const showExportDir = (dir?: string | null) => {
+    $("export-dir").textContent = dir || "Downloads";
+    $("export-reset").hidden = !dir;
+  };
+  const settingFailed = (e: unknown) => showError(`Couldn't change the setting: ${e}`);
+  $("open-settings").onclick = async () => {
+    const settings = await invoke<{ exportDir?: string | null }>("load_settings").catch(() => ({ exportDir: undefined }));
+    showExportDir(settings.exportDir);
+    $<HTMLDialogElement>("settings-dialog").showModal();
+  };
+  $("export-choose").onclick = () => invoke<string | null>("pick_export_folder").then((dir) => dir && showExportDir(dir), settingFailed);
+  $("export-reset").onclick = () => invoke("save_setting", { key: "exportDir", value: null }).then(() => showExportDir(), settingFailed);
   // attribute nodes get PoB's default attribute (Strength), as when no attribute hotkey is held
   treeView = new TreeView($<HTMLCanvasElement>("tree"), $("tree-tooltip"), (node) => {
     call("toggleNode", { id: node.id }).catch(() => { });
@@ -474,11 +488,7 @@ window.addEventListener("DOMContentLoaded", () => {
     classDialog.showModal(); // before drawing, so the canvases have a size
     await classPicker($("start-classes"), data, (className, ascendancy) => (classDialog.close(), void builds.start(undefined, undefined, className, ascendancy)));
   };
-  $("open-pob").onclick = () =>
-    invoke("pob_desktop_run").catch((e) => {
-      statusEl.textContent = String(e);
-      statusEl.classList.add("error");
-    });
+  $("pob-version").textContent = `PoB v${__POB_VERSION__}`;
 
   $<HTMLInputElement>("open-file").onchange = async (e) => {
     const input = e.target as HTMLInputElement;

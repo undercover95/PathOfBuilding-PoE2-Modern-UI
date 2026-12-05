@@ -26,8 +26,7 @@ vendor/PathOfBuilding-PoE2/src (PoB, untouched)
   - `pobtext.ts`: renders PoB's `^N` / `^xRRGGBB` colour codes.
   - `call()` in `main.ts` queues engine calls one at a time, because the engine is single-threaded. Any response that carries `character` is a build summary and re-renders the UI.
 - **Rust** (`app/src-tauri/src`):
-  - `lib.rs`: starts the sidecar on first use and restarts it after a crash. Also saves and loads the build tabs (`builds.json` in the app data folder). Exports a build as XML into the Downloads folder.
-  - `pob_desktop.rs`: launches the PoB 2 in `vendor/`, for comparing against it.
+  - `lib.rs`: starts the sidecar on first use and restarts it after a crash. Also saves and loads the build tabs (`builds.json` in the app data folder). Exports a build as XML into the folder chosen in Settings (Downloads by default).
 - **Bridge** (`sidecar/bridge.lua`): loads PoB through `HeadlessWrapper.lua`. It replies `{id, ok, result|error}` to every request; mutating commands return `summary()`. stdout is reserved for the protocol, so redirect any logging to stderr.
 - **PoB** (`vendor/PathOfBuilding-PoE2`) and **LuaJIT** (`sidecar/luajit-src`) are git submodules pinned to tested commits.
 
