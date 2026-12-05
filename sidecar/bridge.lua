@@ -445,13 +445,6 @@ function handlers.ping() return "pong" end
 function handlers.summary() return summary() end
 
 -- Classes a new character can be (those of the newest tree).
-function handlers.classNames()
-	local names = { }
-	for _, class in pairs(main:LoadTree(latestTreeVersion).classes) do table.insert(names, class.name) end
-	table.sort(names)
-	return names
-end
-
 function handlers.newBuild(args)
 	newBuild()
 	if args and args.className then
@@ -461,6 +454,14 @@ function handlers.newBuild(args)
 		end
 		assert(classId, "unknown class")
 		build.spec:SelectClass(classId)
+		if args.ascendancy then
+			local ascId
+			for id, asc in pairs(build.spec.curClass.classes) do
+				if asc.name == args.ascendancy then ascId = id end
+			end
+			assert(ascId, "unknown ascendancy for this class")
+			build.spec:SelectAscendClass(ascId)
+		end
 		build.spec:AddUndoState()
 	end
 	recalc()
@@ -1594,7 +1595,7 @@ function handlers.tree()
 			table.insert(ascendancyArt, {
 				name = name, image = asc.background.image,
 				x = asc.background.x * s, y = asc.background.y * s, w = asc.background.width, h = asc.background.height,
-				replace = asc.replace and true or nil, replaceBy = asc.replaceBy,
+				replace = asc.replace, replaceBy = asc.replaceBy,
 			})
 		end
 	end

@@ -27,7 +27,7 @@
     <div id="build-bar" class="build-bar" hidden>
       <input id="build-name" aria-label="Build name" title="Build name (click to rename)" maxlength="60" />
       <strong id="class-name"></strong>
-      <select id="ascendancy" aria-label="Ascendancy"></select>
+      <button type="button" id="ascendancy" class="art-choice" title="Change ascendancy" aria-haspopup="true"></button>
       <label class="level">Level <input id="level" type="number" min="1" max="100" /></label>
       <span id="points" class="muted"></span>
       <span id="league" class="muted" title="League at the last import from your account"></span>
@@ -35,29 +35,18 @@
       <button id="export">Export to XML file</button>
     </div>
 
-    <dialog id="import-dialog" aria-labelledby="import-title">
-      <header class="dialog-head">
-        <h2 id="import-title">Import character</h2>
-        <button id="import-close" aria-label="Close">✕</button>
-      </header>
-      <section id="import-pob" aria-label="Import through Path of Building">
-        <ol class="steps">
-          <li>Click <strong>Open Path of Building</strong>. It starts.</li>
-          <li>In its <strong>Import/Export Build</strong> tab, sign in to pathofexile.com (first time only), pick your character and import it. Keep <strong>Delete skills</strong> and <strong>Delete equipment</strong> ticked, or another character's get mixed in.</li>
-          <li>Save the build (<kbd>Ctrl</kbd>+<kbd>S</kbd>). It loads here automatically.</li>
-        </ol>
-        <button id="import-pob-open" class="primary">Open Path of Building</button>
-        <p id="import-pob-message" role="status" class="small"></p>
-      </section>
-      <footer class="muted small">This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</footer>
-    </dialog>
-
     <section id="start" class="start" aria-label="Start a build" hidden>
       <h2>Start a build</h2>
-      <button id="start-new" class="start-choice card"><strong>New character</strong><span class="muted small">Begin from an empty tree</span></button>
-      <div id="start-classes" class="start-classes" role="group" aria-label="Choose a class" hidden></div>
-      <button id="start-pob" class="start-choice card"><strong>Import existing character from PoB</strong><span class="muted small">Sign in and import in Path of Building</span></button>
-      <label class="button start-choice card"><strong>Import existing character from XML file</strong><span class="muted small">A build file from PoB, Maxroll or another site</span><input id="open-file" type="file" accept=".xml" hidden /></label>
+      <button id="start-new" class="start-choice card"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="8" r="4"/><path d="M3 20c0-4 3-6 7-6 1.5 0 3 .3 4 1M18 14v7M14.5 17.5h7"/></svg><strong>New character</strong><span class="muted small">Begin from an empty tree</span></button>
+      <dialog id="class-dialog" class="class-dialog" aria-labelledby="class-title">
+        <header class="dialog-head">
+          <h2 id="class-title">New character</h2>
+          <button id="class-close" aria-label="Close">✕</button>
+        </header>
+        <div id="start-classes" class="start-classes" role="group" aria-label="Choose a class"></div>
+      </dialog>
+      <label class="button start-choice card"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6v18h12V7zM14 3v4h4M12 11v7M9 15l3 3 3-3"/></svg><strong>Import existing character from XML file</strong><span class="muted small">A build file from PoB, Maxroll or another site</span><input id="open-file" type="file" accept=".xml" hidden /></label>
+      <p class="start-hint muted small">To bring in a character from your account, import it in PoB, export it as an XML file, then import that file here.</p>
     </section>
 
     <main hidden>

@@ -1,14 +1,14 @@
 import { itemArtUrl } from "./itemart";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { TreeView, type TreeData, type TreeState } from "./tree";
 import { colored, stripCodes } from "./pobtext";
 import { explain, h, keepOpenOnHover, wheelScrolls } from "./dom";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { SkillsView, type SkillGroup, type MainSkill, type StatRow } from "./skills";
+import { SkillsView, Popover, type SkillGroup, type MainSkill, type StatRow } from "./skills";
 import { ItemsView, type Equipment } from "./items";
 import { Builds } from "./builds";
+import { classPicker } from "./classpicker";
 import { renderWarnings } from "./warnings";
 import { scheduleEncounter } from "./encounter";
 import { scheduleSuggestions } from "./suggestions";
@@ -61,17 +61,18 @@ let current: Summary | undefined;
 let builds: Builds;
 let toastTimer = 0;
 
-function option(value: number, label: string, selected: boolean) {
-  const o = new Option(label, String(value));
-  o.selected = selected;
-  return o;
+/** A portrait and a name, for the places an ascendancy is chosen. */
+function artChoice(label: string, art: string | undefined) {
+  return [art ? h("img", { src: art, alt: "", draggable: false }) : "", h("span", {}, label)];
 }
 
 function renderClassSelects() {
   if (!treeData || !current) return;
   const t = current.tree;
   const cls = treeData.classes.find((c) => c.id === t.classId);
-  $("ascendancy").replaceChildren(...(cls?.ascendancies ?? []).map((a) => option(a.id, a.name, a.id === t.ascendClassId)));
+  const name = cls?.ascendancies.find((a) => a.id === t.ascendClassId)?.name ?? "None";
+  $("ascendancy").replaceChildren(...artChoice(name, classArtUrl(cls?.name, name)));
+  $("ascendancy").ariaLabel = `Ascendancy: ${name}`;
 }
 
 /** Element builder for the sidebar; text is always set as textContent or PoB-coloured spans. */
@@ -398,55 +399,6 @@ function showDownloaded(path: string) {
   toastTimer = window.setTimeout(() => (toast.hidden = true), 10_000);
 }
 
-/** Import dialog: Rust launches Path of Building and watches its Builds folder (pob_desktop.rs). */
-function setupImport() {
-  const dialog = $<HTMLDialogElement>("import-dialog");
-  const pobMessage = (text: string, error = false) => {
-    $("import-pob-message").textContent = text;
-    $("import-pob-message").classList.toggle("error", error);
-  };
-  let pobWaiting = false;
-
-  async function refreshPob() {
-    const s = await invoke<{ exe?: string; buildsDir?: string }>("pob_desktop_status");
-    $<HTMLButtonElement>("import-pob-open").disabled = !s.exe;
-    if (!s.exe) pobMessage("Path of Building wasn't found. Fetch the git submodule (see README).", true);
-    else if (!pobWaiting) pobMessage(`Builds are picked up from ${s.buildsDir}`);
-  }
-
-  $("import-pob-open").onclick = async () => {
-    try {
-      await invoke("pob_desktop_launch");
-      pobWaiting = true;
-      pobMessage("Waiting for you to save a build in Path of Building…");
-    } catch (e) {
-      pobMessage(String(e), true);
-    }
-  };
-
-  type PobImport = { ok: boolean; name?: string; xml?: string; error?: string };
-  const failed = (message: string) => {
-    pobMessage(message, true);
-    if (!dialog.open) showError(message);
-  };
-  listen<PobImport>("pob-desktop-import", async ({ payload }) => {
-    pobWaiting = false;
-    if (!payload.ok || !payload.xml) return failed(payload.error ?? "Import failed.");
-    const result = await builds.start(payload.xml, payload.name);
-    if (result === null) return pobMessage("Not added. Re-import it, then click Open Path of Building again so the app picks up the new save.");
-    if (!result) return failed(`Couldn't load “${payload.name}”.`);
-    statusEl.textContent = `Imported “${payload.name}” from Path of Building` + (duplicatesNote(result) ? ` · ${duplicatesNote(result)}` : "");
-    statusEl.classList.remove("error");
-    dialog.close();
-  });
-
-  $("start-pob").onclick = () => {
-    dialog.showModal();
-    refreshPob().catch((e) => pobMessage(String(e), true));
-  };
-  $("import-close").onclick = () => dialog.close();
-}
-
 // ---- Text size: the window's zoom (like Ctrl+= in a browser) scales all text and controls together,
 // and canvases stay sharp. Saved in the app's settings.json (Rust load_settings / save_setting).
 async function setupUiScale() {
@@ -464,7 +416,6 @@ async function setupUiScale() {
 
 window.addEventListener("DOMContentLoaded", () => {
   setupUiScale();
-  setupImport();
   // attribute nodes get PoB's default attribute (Strength), as when no attribute hotkey is held
   treeView = new TreeView($<HTMLCanvasElement>("tree"), $("tree-tooltip"), (node) => {
     call("toggleNode", { id: node.id }).catch(() => { });
@@ -484,13 +435,24 @@ window.addEventListener("DOMContentLoaded", () => {
     };
   }
 
-  $<HTMLSelectElement>("ascendancy").onchange = (e) =>
-    call("setAscendancy", { ascendClassId: Number((e.target as HTMLSelectElement).value) }).catch(() => { });
+  const ascPicker = new Popover();
+  $("ascendancy").onclick = () => {
+    const t = current?.tree;
+    const cls = treeData?.classes.find((c) => c.id === t?.classId);
+    if (!t || !cls) return;
+    const rows = cls.ascendancies.map((a) =>
+      h("button", {
+        type: "button", className: `art-choice${a.id === t.ascendClassId ? " on" : ""}`, ariaPressed: String(a.id === t.ascendClassId),
+        onclick: () => (ascPicker.close(), void call("setAscendancy", { ascendClassId: a.id }).catch(() => { })),
+      }, ...artChoice(a.name, classArtUrl(cls.name, a.name))));
+    ascPicker.open($("ascendancy"), ...rows);
+    (rows.find((r) => r.classList.contains("on")) ?? rows[0])?.focus();
+  };
 
   // a tab that isn't started yet shows the start choices instead of the tree and skills
   const show = (started: boolean) => {
     $("start").hidden = started;
-    $("start-classes").hidden = true;
+    $<HTMLDialogElement>("class-dialog").close();
     $("build-bar").hidden = !started;
     document.querySelector("main")!.hidden = !started;
     if (!started && !statusEl.classList.contains("error")) statusEl.textContent = "Ready";
@@ -498,12 +460,14 @@ window.addEventListener("DOMContentLoaded", () => {
   builds = new Builds($("builds"), call, () => itemsView.leave(), show, showError, $<HTMLInputElement>("build-name"), classArtUrl);
   builds.init();
 
+  const classDialog = $<HTMLDialogElement>("class-dialog");
+  $("class-close").onclick = () => classDialog.close();
   $("start-new").onclick = async () => {
-    const list = $("start-classes");
-    if (!list.hidden) return void (list.hidden = true);
-    const names = (await call("classNames").catch(() => [])) as string[];
-    list.replaceChildren(...names.map((name) => h("button", { type: "button", textContent: name, onclick: () => void builds.start(undefined, undefined, name) })));
-    list.hidden = !names.length;
+    // shortcut: the engine's current tree, which is an old one if the last build opened was old
+    const data = (await call("tree").catch(() => undefined)) as TreeData | undefined;
+    if (!data) return;
+    classDialog.showModal(); // before drawing, so the canvases have a size
+    await classPicker($("start-classes"), data, (className, ascendancy) => (classDialog.close(), void builds.start(undefined, undefined, className, ascendancy)));
   };
   $("open-pob").onclick = () =>
     invoke("pob_desktop_run").catch((e) => {

@@ -38,12 +38,40 @@ header .builds { display: flex; align-items: stretch; gap: 6px; min-width: 0; ov
 .build-bar { display: flex; align-items: center; gap: 12px; padding: 6px 16px; background: var(--panel); border-bottom: 1px solid var(--border); }
 .build-bar #build-name { width: 240px; font-weight: 600; }
 .build-bar .spacer { flex: 1; }
+.build-bar button { white-space: nowrap; flex: none; }
 .build-bar[hidden], .start[hidden], main[hidden] { display: none; }
-.start { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
+.start { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 12px; }
 .start-choice, .button.start-choice { display: grid; gap: 4px; width: min(420px, 90vw); padding: 14px 18px; text-align: left; }
 .start-choice strong { color: var(--accent); }
-.start-classes { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: min(420px, 90vw); }
-.start-classes[hidden] { display: none; }
+.start-hint { width: min(420px, 90vw); margin: 0; text-align: center; }
+.start-choice, .button.start-choice { grid-template-columns: 30px 1fr; column-gap: 14px; align-items: center; }
+.start-choice svg { grid-row: span 2; width: 30px; height: 30px; fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.start-classes { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.class-dialog { width: 96vw; max-width: 96vw; max-height: 92vh; }
+.class-bar { display: flex; align-items: center; gap: 6px; max-width: 100%; }
+.class-strip { display: flex; gap: 4px; overflow-x: auto; padding: 3px; }
+.class-tab { display: grid; justify-items: center; gap: 4px; padding: 6px; min-width: 84px; background: transparent; border-color: transparent; color: var(--muted); }
+.class-tab img { width: 52px; height: 52px; border-radius: 50%; object-fit: cover; opacity: .6; }
+.class-tab[aria-selected=true] { border-color: var(--accent); color: var(--accent); background: var(--panel-2); }
+.class-tab[aria-selected=true] img { opacity: 1; }
+.class-arrow { flex: none; font-size: 22px; padding: 4px 12px; }
+.class-slide { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; }
+.asc-cards { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; width: 100%; }
+.asc-card { flex: 1 1 280px; max-width: min(560px, calc(92vh - 270px)); display: grid; justify-items: center; gap: 4px; }
+.asc-card button { min-width: 60%; font-weight: 600; color: var(--accent); }
+.asc-tree { position: relative; width: 100%; aspect-ratio: 1; }
+.asc-tree canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.asc-tree .tooltip { width: 240px; max-width: 240px; }
+.art-choice { display: inline-flex; align-items: center; gap: 8px; padding: 3px 10px 3px 4px; text-align: left; }
+.art-choice img { width: 30px; height: 30px; flex: none; border-radius: 50%; object-fit: cover; }
+/* a dropdown, not a button: field colours, a chevron at the far end, a plain list of options */
+#ascendancy { min-width: 220px; background: var(--panel-2); cursor: default; }
+#ascendancy:hover { border-color: var(--border); }
+#ascendancy::after { content: ""; flex: none; width: 6px; height: 6px; margin: -3px 2px 0 auto; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.popover:has(> .art-choice) { width: 220px; gap: 0; padding: 4px; }
+.popover .art-choice { border-color: transparent; background: transparent; }
+.popover .art-choice:hover, .popover .art-choice:focus-visible { background: var(--panel-2); }
+.popover .art-choice.on { color: var(--accent); background: var(--panel-2); }
 .level { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
 .level input { width: 64px; }
 .actions { display: flex; gap: 8px; flex: none; }
@@ -109,7 +137,6 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
 .dialog-head h2 { margin: 0; font-size: 16px; text-transform: none; letter-spacing: 0; color: var(--text); }
 .dialog-head button { padding: 2px 8px; }
 dialog footer { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 8px; }
-#import-pob-message.error { color: var(--danger); }
 .steps { padding-left: 20px; margin: 0 0 12px; display: grid; gap: 6px; }
 kbd { font: 12px Consolas, monospace; padding: 1px 5px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel-2); }
 button.primary { background: var(--accent); color: #111; border-color: var(--accent); font-weight: 600; }

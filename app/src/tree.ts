@@ -24,7 +24,7 @@ type ClassArt = {
   image: string; x: number; y: number; w: number; h: number;
   centre?: number; active?: number; startNodeId: number; ascImages: Record<string, string>;
 };
-type AscendancyArt = { name: string; image: string; x: number; y: number; w: number; h: number; replace?: boolean; replaceBy?: string };
+type AscendancyArt = { name: string; image: string; x: number; y: number; w: number; h: number; replace?: string; replaceBy?: string };
 
 export type TreeData = {
   version: string;
@@ -93,6 +93,7 @@ class Sprites {
 export class TreeView {
   private ctx: CanvasRenderingContext2D;
   private data?: TreeData;
+  private ascArt?: AscendancyArt;
   private nodes: TreeNode[] = [];
   private byId = new Map<number, TreeNode>();
   private edges: [TreeNode, TreeNode, number][] = [];
@@ -115,9 +116,15 @@ export class TreeView {
     private canvas: HTMLCanvasElement,
     private tooltip: HTMLElement,
     private onToggle: (node: TreeNode) => void,
+    private still = false, // a fixed picture with hover cards: no panning, zooming or allocating
   ) {
     this.ctx = canvas.getContext("2d")!;
     new ResizeObserver(() => this.resize()).observe(canvas);
+    if (still) {
+      canvas.addEventListener("pointermove", (e) => this.setHover(this.pick(e), e));
+      canvas.addEventListener("pointerleave", () => this.setHover(undefined));
+      return;
+    }
 
     canvas.addEventListener("pointerdown", (e) => {
       canvas.setPointerCapture(e.pointerId);
@@ -161,13 +168,28 @@ export class TreeView {
 
   setData(data: TreeData) {
     this.data = data;
-    this.nodes = data.nodes;
-    this.byId = new Map(data.nodes.map((n) => [n.id, n]));
+    this.layout();
+    this.sprites.use(data.version);
+    this.fit();
+  }
+
+  /** As in game: only the chosen ascendancy is shown, moved to the middle of the tree. */
+  private layout() {
+    const data = this.data;
+    if (!data) return;
+    const name = this.state?.ascendancyName;
+    const art = data.art.ascendancies.find((a) => a.name === name);
+    const mid = data.art.classes[String(this.state?.classId)];
+    const dx = art && mid ? mid.x - art.x : 0, dy = art && mid ? mid.y - art.y : 0;
+    this.ascArt = art && { ...art, x: art.x + dx, y: art.y + dy };
+    this.nodes = data.nodes
+      .filter((n) => !n.asc || n.asc === (art?.replace ?? name)) // a variant (Abyssal Lich) uses its base's nodes
+      .map((n) => (n.asc ? { ...n, x: n.x + dx, y: n.y + dy, cx: n.cx + dx, cy: n.cy + dy } : n));
+    this.byId = new Map(this.nodes.map((n) => [n.id, n]));
     this.edges = data.edges
       .map(([a, b, r]) => [this.byId.get(a), this.byId.get(b), r ?? 0] as [TreeNode, TreeNode, number])
       .filter(([a, b]) => a && b);
-    this.sprites.use(data.version);
-    this.fit();
+    this.hover = undefined;
   }
 
   highlight(ids: number[] = []) {
@@ -177,9 +199,12 @@ export class TreeView {
 
   setState(state: TreeState) {
     this.suggested.clear();
+    const moved = state.classId !== this.state?.classId || state.ascendancyName !== this.state?.ascendancyName;
     this.state = state;
     this.alloc = new Set(state.alloc);
-    this.setHover(this.hover, this.lastPointer); // refresh tooltip hint (allocate ↔ deallocate)
+    if (moved) this.layout();
+    this.setHover(moved ? undefined : this.hover, this.lastPointer); // refresh tooltip hint (allocate ↔ deallocate)
+    if (this.still) this.fit();
     this.redraw();
   }
 
@@ -187,12 +212,14 @@ export class TreeView {
   fit() {
     this.userMoved = false;
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
-    if (!w || !this.nodes.length) return;
+    if (!w || !h || !this.nodes.length) return;
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     for (const n of this.nodes) {
       minX = Math.min(minX, n.x); maxX = Math.max(maxX, n.x);
       minY = Math.min(minY, n.y); maxY = Math.max(maxY, n.y);
     }
+    const art = this.still ? this.ascArt : undefined; // the round backdrop is wider than its nodes
+    if (art) [minX, maxX, minY, maxY] = [art.x - art.w, art.x + art.w, art.y - art.h, art.y + art.h];
     this.scale = 0.95 * Math.min(w / (maxX - minX), h / (maxY - minY));
     this.ox = w / 2 - ((minX + maxX) / 2) * this.scale;
     this.oy = h / 2 - ((minY + maxY) / 2) * this.scale;
@@ -210,10 +237,6 @@ export class TreeView {
   private local(e: MouseEvent) {
     const r = this.canvas.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
-  }
-
-  private otherAscendancy(n: TreeNode) {
-    return !!n.asc && n.asc !== this.state?.ascendancyName;
   }
 
   private override(n: TreeNode) {
@@ -239,7 +262,7 @@ export class TreeView {
     this.lastPointer = e;
     if (node !== this.hover) {
       this.hover = node;
-      this.canvas.style.cursor = node ? "pointer" : "grab";
+      this.canvas.style.cursor = this.still ? "default" : node ? "pointer" : "grab";
       this.redraw();
     }
     const tip = this.tooltip;
@@ -262,8 +285,8 @@ export class TreeView {
     }
     const hint = document.createElement("div");
     hint.className = "muted hint";
-    hint.textContent = this.alloc.has(node.id) ? "Click to deallocate" : this.otherAscendancy(node) ? "Different ascendancy" : "Click to allocate path";
-    tip.append(hint);
+    hint.textContent = this.alloc.has(node.id) ? "Click to deallocate" : "Click to allocate path";
+    if (!this.still) tip.append(hint);
     const { x, y } = this.local(e);
     tip.style.left = `${x + 16}px`;
     tip.style.top = `${y + 16}px`;
@@ -324,23 +347,22 @@ export class TreeView {
     for (const n of this.nodes) {
       if (!visible(n.x, n.y)) continue;
       const on = this.alloc.has(n.id);
-      const faded = this.otherAscendancy(n);
       const icon = detailed(n) ? this.sprites.get(this.override(n)?.icon ?? n.icon) : undefined;
       const state = on || n === this.hover ? "alloc" : "unalloc"; // PoB shows hovered nodes as allocated
       const frame = detailed(n) && n.frame ? this.sprites.get(n.frame[state]) : undefined;
 
       if (!icon && !frame) {
         // PoB draws no art for class starts (the lit centre ring marks them); keep a dot only while art is missing
-        if (n.type !== "ClassStart" || !this.sprites.get("BGTree") || n === this.hover) this.drawDot(n, on, faded, px);
+        if (n.type !== "ClassStart" || !this.sprites.get("BGTree") || n === this.hover) this.drawDot(n, on, px);
         continue;
       }
       if (icon && n.size) {
         // PoB tints unallocated icons half-grey; alpha over the dark backdrop reads the same
-        ctx.globalAlpha = faded ? 0.25 : on ? 1 : 0.5;
+        ctx.globalAlpha = on ? 1 : 0.5;
         this.blit(icon, n.x, n.y, n.size);
       }
       if (frame && n.frameSize) {
-        ctx.globalAlpha = faded ? 0.4 : 1;
+        ctx.globalAlpha = 1;
         this.blit(frame, n.x, n.y, n.frameSize);
       }
       ctx.globalAlpha = 1;
@@ -384,22 +406,15 @@ export class TreeView {
       const centre = this.sprites.get("BGTree");
       if (centre && cls.centre) this.blit(centre, cls.x, cls.y, cls.centre);
     }
-    for (const a of data.art.ascendancies) {
-      if ((a.replaceBy && a.replaceBy === state.ascendancyName) || (a.replace && a.name !== state.ascendancyName)) continue;
-      if (!visible(a.x, a.y, a.w)) continue;
-      const img = this.sprites.get(a.image);
-      if (!img) continue;
-      ctx.globalAlpha = a.name === state.ascendancyName ? 1 : 0.5;
-      this.blit(img, a.x, a.y, a.w, a.h);
-    }
-    ctx.globalAlpha = 1;
+    const a = this.ascArt;
+    const img = a && visible(a.x, a.y, a.w) ? this.sprites.get(a.image) : undefined;
+    if (a && img) this.blit(img, a.x, a.y, a.w, a.h);
   }
 
   /** Plain-shape node, used when zoomed far out or before sprites load. */
-  private drawDot(n: TreeNode, on: boolean, faded: boolean, px: number) {
+  private drawDot(n: TreeNode, on: boolean, px: number) {
     const ctx = this.ctx;
     const r = Math.max(RADIUS[n.type], (n.type === "Normal" ? 1.5 : 2.5) * px);
-    ctx.globalAlpha = faded ? 0.35 : 1;
     ctx.beginPath();
     ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
     ctx.fillStyle = on ? GOLD : "#232834";
@@ -407,7 +422,6 @@ export class TreeView {
     ctx.lineWidth = Math.max(r * 0.22, px);
     ctx.strokeStyle = n === this.hover ? "#ffffff" : on ? "#f3dca0" : RING[n.type] ?? "#5a6273";
     ctx.stroke();
-    ctx.globalAlpha = 1;
   }
 
   /**

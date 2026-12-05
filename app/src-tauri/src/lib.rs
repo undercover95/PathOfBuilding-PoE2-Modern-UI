@@ -208,7 +208,6 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(Pob::default())
-        .manage(pob_desktop::Watching::default())
         .invoke_handler(tauri::generate_handler![
             pob,
             load_current_build,
@@ -217,9 +216,7 @@ pub fn run() {
             export_xml,
             load_settings,
             save_setting,
-            pob_desktop::pob_desktop_status,
-            pob_desktop::pob_desktop_run,
-            pob_desktop::pob_desktop_launch
+            pob_desktop::pob_desktop_run
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

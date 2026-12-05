@@ -27,7 +27,7 @@ vendor/PathOfBuilding-PoE2/src (PoB, untouched)
   - `call()` in `main.ts` queues engine calls one at a time, because the engine is single-threaded. Any response that carries `character` is a build summary and re-renders the UI.
 - **Rust** (`app/src-tauri/src`):
   - `lib.rs`: starts the sidecar on first use and restarts it after a crash. Also saves and loads the build tabs (`builds.json` in the app data folder). Exports a build as XML into the Downloads folder.
-  - `pob_desktop.rs`: launches the PoB 2 in `vendor/` and watches its `Builds` folder for a newly saved build.
+  - `pob_desktop.rs`: launches the PoB 2 in `vendor/`, for comparing against it.
 - **Bridge** (`sidecar/bridge.lua`): loads PoB through `HeadlessWrapper.lua`. It replies `{id, ok, result|error}` to every request; mutating commands return `summary()`. stdout is reserved for the protocol, so redirect any logging to stderr.
 - **PoB** (`vendor/PathOfBuilding-PoE2`) and **LuaJIT** (`sidecar/luajit-src`) are git submodules pinned to tested commits.
 
@@ -43,7 +43,7 @@ vendor/PathOfBuilding-PoE2/src (PoB, untouched)
    Comment which PoB function a command mirrors. Don't reimplement calculations, and don't write to engine state when a PoB handler for it exists.
 3. **Numbers are formatted by PoB.** Stats come from PoB's display-stat definitions through `Build:AddDisplayStatList`, one definition at a time (`displayStat()` in the bridge). To change which stats the app shows, edit `CHARACTER_STATS` or `MAIN_SKILL_STATS` in `bridge.lua`; don't hand-format values in TypeScript.
 4. **Network and login live in Rust, not in the sidecar.** Headless PoB has no HTTP library (`lcurl` is stubbed) and no background scripts.
-5. **No GGG OAuth with someone else's identity.** Character import goes through the PoB app itself, using PoB's own login. Never reuse PoB's OAuth client id (`pob`), and never read the login token from PoB's `Settings.xml`. Direct GGG sign-in was built and then removed on purpose; GGG isn't accepting new OAuth apps right now.
+5. **No GGG OAuth with someone else's identity.** Account import happens in the PoB app itself, using PoB's own login; this app only imports XML files. Never reuse PoB's OAuth client id (`pob`), and never read the login token from PoB's `Settings.xml`. Direct GGG sign-in was built and then removed on purpose; GGG isn't accepting new OAuth apps right now.
 6. **PoE2 data only.** The gem catalogue uses PoB's default gem-picker filter: no legacy gems, and none of the item- or tree-granted effects.
 7. **Keep it simple.** Prefer the smallest change that works, reuse existing helpers (`h()` in `dom.ts`, `tooltipNodes()` in `pobtext.ts`, `el()` and `colored()` in `main.ts` and `pobtext.ts`), and avoid new dependencies. The frontend deliberately has no framework.
 
@@ -63,7 +63,7 @@ Run commands from the repo root unless stated otherwise.
 
 - **App:** `cd app && npm run tauri dev`. Close the app before rebuilding LuaJIT, because the running sidecar locks `sidecar/bin/luajit.exe`.
 - **Type check:** `cd app && npx tsc --noEmit`
-- **Rust tests:** `cd app/src-tauri && cargo test --lib`, which covers the PoB build-folder watcher.
+- **Rust tests:** `cd app/src-tauri && cargo test --lib`.
 - **Bridge smoke test:** run from `vendor/PathOfBuilding-PoE2/src`:
   `../../../sidecar/bin/luajit.exe ../../../sidecar/bridge.lua < ../../../sidecar/smoke.jsonl`
   Expect one JSON reply per line, including clean errors for the deliberately bad lines.

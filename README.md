@@ -19,7 +19,7 @@ PoB PoE2 source (vendor/PathOfBuilding-PoE2/src, untouched)
   - `luajit-src/` – LuaJIT at commit `2460b3ff`, the one PoB's CI uses.
   - `bin/` – `luajit.exe` + `lua51.dll` built from that source (not committed).
   - `smoke.jsonl` – sample requests for testing the bridge.
-- `sidecar/bridge.lua` – the JSON protocol. Commands: `ping`, `summary`, `newBuild {className?}`, `classNames`, `loadXml {xml,name}`, `exportXml`, `addItem {text}`, `addSkill {text}`, `setMainSkill {index}`, `setLevel {level}`, `tree` (static geometry), `toggleNode {id, attribute?}`, `setAscendancy {ascendClassId}`. Skills: `gems` (PoE2 gem catalogue), `addSkillGroup {gemId}`, `removeSkillGroup {group}`, `removeAllSkills`, `setSkillGroup {group, enabled?, set1?, set2?, label?}`, `addGem {group, gemId}`, `removeGem {group, gem}`, `setGem {group, gem, level?, quality?, enabled?}`, `setMainSkill {group, skill?}`, `setMainSkillOption {option, value}`, `skillDps` (each skill as if main), `supportSuggestions` (supports that raise the main skill's DPS), `jewelSuggestions {by}`, `runeSuggestions {id, slot, by}`, `passiveSuggestions {by}` and `itemSuggestions {id, slot, by}` (best passive paths / item stats for `damage` or `survival`), `previewSupport {group, gemId, replace?}`, `applySupport {group, gemId, replace?}`, `encounter` (each skill against a pinnacle boss and normal monsters, with its reach). Items: `itemTooltip {id | text, slot?}` (PoB preview incl. stat impact; `text` previews unsaved edits), `itemText {id}`, `saveItem {id, text}`, `addItemVersion {text}`, `copyItem {id}`, `equipItem {slot, id?}`, `deleteItem {id}`, `removeAllItems`, `affixOptions {id}` (stats the "add stat" list offers), `previewStats {slot, text | id}` (main skill stats with that item, build unchanged).
+- `sidecar/bridge.lua` – the JSON protocol. Commands: `ping`, `summary`, `newBuild {className?, ascendancy?}`, `loadXml {xml,name}`, `exportXml`, `addItem {text}`, `addSkill {text}`, `setMainSkill {index}`, `setLevel {level}`, `tree` (static geometry), `toggleNode {id, attribute?}`, `setAscendancy {ascendClassId}`. Skills: `gems` (PoE2 gem catalogue), `addSkillGroup {gemId}`, `removeSkillGroup {group}`, `removeAllSkills`, `setSkillGroup {group, enabled?, set1?, set2?, label?}`, `addGem {group, gemId}`, `removeGem {group, gem}`, `setGem {group, gem, level?, quality?, enabled?}`, `setMainSkill {group, skill?}`, `setMainSkillOption {option, value}`, `skillDps` (each skill as if main), `supportSuggestions` (supports that raise the main skill's DPS), `jewelSuggestions {by}`, `runeSuggestions {id, slot, by}`, `passiveSuggestions {by}` and `itemSuggestions {id, slot, by}` (best passive paths / item stats for `damage` or `survival`), `previewSupport {group, gemId, replace?}`, `applySupport {group, gemId, replace?}`, `encounter` (each skill against a pinnacle boss and normal monsters, with its reach). Items: `itemTooltip {id | text, slot?}` (PoB preview incl. stat impact; `text` previews unsaved edits), `itemText {id}`, `saveItem {id, text}`, `addItemVersion {text}`, `copyItem {id}`, `equipItem {slot, id?}`, `deleteItem {id}`, `removeAllItems`, `affixOptions {id}` (stats the "add stat" list offers), `previewStats {slot, text | id}` (main skill stats with that item, build unchanged).
 - `app/src/items.ts` – Items (right half of the "Skills & items" tab): gear slots, item versions per slot, PoB preview with inline editing and live stat impact.
 - `app/src/skills.ts` – Skills (left half of the "Skills & items" tab: in-game style rows with support sockets, main skill options and stats).
 - `app/src/tree.ts` – canvas passive tree (drag to pan, wheel to zoom, click to allocate/deallocate; node positions come from PoB's own `PassiveTree` processing).
@@ -70,14 +70,13 @@ About a second after every change, the app saves your build tabs (each as PoB XM
 
 ## Character import (through Path of Building)
 
-**+ → Import existing character from PoB → Open Path of Building** starts the PoB 2 copy in `vendor/` (`app/src-tauri/src/pob_desktop.rs`). In PoB, sign in on its Import/Export Build tab (first time only), import your character, then save with Ctrl+S. Run this way, PoB is in its "Dev Mode": builds, settings and your login stay in `vendor/PathOfBuilding-PoE2/src` (git-ignored). The app watches `src/Builds` there (subfolders too) and loads the saved build automatically.
+**Open standard PoB** starts the PoB 2 copy in `vendor/` (`app/src-tauri/src/pob_desktop.rs`), for comparing against it. New characters and imported XML files are kept in the app's own data folder.
 
-This app never reads PoB's settings or login token, so it can't skip opening PoB when you're already signed in there. Overrides:
+This app never reads PoB's settings or login token. To import a character from your account, do it in PoB, export it as an XML file and import that file here. Override:
 
 | Variable | Use |
 |---|---|
 | `POB_EXE` | Use another PoB .exe instead of the one in `vendor/` |
-| `POB_BUILDS_DIR` | Folder to watch, if that PoB saves builds elsewhere |
 
 ## Test the sidecar without the UI
 

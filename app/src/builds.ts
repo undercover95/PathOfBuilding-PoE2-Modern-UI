@@ -46,9 +46,9 @@ export class Builds {
     });
   }
 
-  /** "<class> build #n" for a build without a name of its own ("Unnamed build" is PoB's placeholder). */
+  /** "<class> build #n" for a build with no name at all; one from a PoB file keeps that name. */
   private setDefaultName(build: Build) {
-    if (!build.className || (build.name && build.name !== "Unnamed build")) return;
+    if (!build.className || build.name) return;
     let n = 1;
     while (this.list.some((b) => b !== build && b.name === `${build.className} build #${n}`)) n++;
     build.name = `${build.className} build #${n}`;
@@ -139,7 +139,7 @@ export class Builds {
    * blank, else gets its own tab. Returns the engine's result, null if the user turned down a suspicious
    * import, or undefined if nothing was loaded.
    */
-  async start(xml?: string, name?: string, className?: string) {
+  async start(xml?: string, name?: string, className?: string, ascendancy?: string) {
     let result: unknown;
     await this.run(async () => {
       if (!this.leave()) return;
@@ -147,7 +147,7 @@ export class Builds {
       this.engineId = undefined; // until the load succeeds, nothing may be saved from the engine
       this.loading = true;
       try {
-        result = xml ? await this.call("loadXml", { xml, name: name ?? "" }) : await this.call("newBuild", { className });
+        result = xml ? await this.call("loadXml", { xml, name: name ?? "" }) : await this.call("newBuild", { className, ascendancy });
       } catch (e) {
         await this.open(); // put the active tab's build back
         throw e;
