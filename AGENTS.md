@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guidance for coding agents working on this repository. The README covers setup for humans; this file covers how the code fits together and the rules to keep.
+Guidance for coding agents working on this repository. [app/README.md](app/README.md) covers setup for humans; this file covers how the code fits together and the rules to keep.
 
 ## What this is
 
@@ -50,7 +50,7 @@ vendor/PathOfBuilding-PoE2/src (PoB, untouched)
 
 | Path | Created by | When |
 |---|---|---|
-| `sidecar/bin/` (`luajit.exe`, `lua51.dll`) | `msvcbuild.bat` in `sidecar/luajit-src/src` (see README, "Build and run") | after cloning |
+| `sidecar/bin/` (`luajit.exe`, `lua51.dll`) | `msvcbuild.bat` in `sidecar/luajit-src/src` (see app/README.md, "Build and run") | after cloning |
 | `app/public/tree-art/<version>/` | `tools/tree-art` (Rust; PoB's zstd DDS sprites → PNG + `manifest.json`) | after cloning and after PoB updates |
 | `app/public/gem-icons/` | `node tools/gem-icons/fetch.mjs` (RePoE icons, matched through PoB's `gameId`) | after cloning and after PoB updates |
 

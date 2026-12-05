@@ -69,7 +69,7 @@ class Sprites {
       this.manifest = await (await fetch(this.base + "manifest.json")).json();
     } catch {
       this.manifest = {}; // art not generated: the view falls back to plain shapes
-      console.warn(`no tree art for ${version}; run tools/tree-art (see README)`);
+      console.warn(`no tree art for ${version}; run tools/tree-art (see app/README.md)`);
     }
     this.onLoad();
   }
