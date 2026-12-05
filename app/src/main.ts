@@ -10,6 +10,7 @@ import { ItemsView, type Equipment } from "./items";
 import { Builds } from "./builds";
 import { classPicker } from "./classpicker";
 import { renderWarnings } from "./warnings";
+import { popup } from "./popup";
 import { scheduleEncounter } from "./encounter";
 import { scheduleSuggestions } from "./suggestions";
 import { Advisor, gain } from "./advisor";
@@ -59,7 +60,6 @@ function classArtUrl(className?: string, ascendClassName?: string) {
 let treeVersion: string | undefined;
 let current: Summary | undefined;
 let builds: Builds;
-let toastTimer = 0;
 
 /** A portrait and a name, for the places an ascendancy is chosen. */
 function artChoice(label: string, art: string | undefined) {
@@ -394,15 +394,12 @@ function showError(message: string) {
   statusEl.classList.add("error");
 }
 
-function showDownloaded(path: string) {
-  const toast = $("toast");
-  toast.replaceChildren(
-    h("span", {}, `✓ Saved ${path.split(/[\\/]/).pop()}`),
-    h("button", { type: "button", textContent: "Show in folder", onclick: () => void revealItemInDir(path).catch((e) => showError(`Couldn't open the folder: ${e}`)) }),
-  );
-  toast.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => (toast.hidden = true), 10_000);
+async function showExported(path: string) {
+  const picked = await popup("Build exported", `Saved to ${path}`, [
+    { value: "", label: "Close" },
+    { value: "show", label: "Show in folder", kind: "primary" },
+  ]);
+  if (picked === "show") await revealItemInDir(path).catch((e) => showError(`Couldn't open the folder: ${e}`));
 }
 
 // ---- Text size: the window's zoom (like Ctrl+= in a browser) scales all text and controls together,
@@ -502,7 +499,7 @@ window.addEventListener("DOMContentLoaded", () => {
     if (typeof xml !== "string") return;
     try {
       const path = await invoke<string>("export_xml", { name: $<HTMLInputElement>("build-name").value, xml });
-      showDownloaded(path);
+      void showExported(path);
     } catch (e) {
       showError(`Couldn't export the build: ${e}`);
     }
