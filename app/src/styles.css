@@ -456,8 +456,8 @@ aside .card:hover, aside .card:focus-visible { border-color: var(--tone, var(--a
 .tip-remove:hover { color: var(--danger); border-color: var(--danger); }
 /* stays at the bottom of the scrolling pane, so adding a stat never needs scrolling */
 .tip-add { position: sticky; bottom: -10px; z-index: 1; background: #0d0c0f; padding-bottom: 8px; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; padding-top: 8px; border-top: 1px solid #2c2a25; }
-.tip-add select { flex: 1; min-width: 0; padding: 3px 8px; font-size: 12px; background: var(--panel); }
-.tip-add button { font-size: 12px; }
+.gem-results.stat-results li:not(.gem-section) { display: block; }
+.tip-add button { flex: 1; font-size: 12px; }
 .tip-edit-line { display: block; flex: 1; min-width: 0; field-sizing: content; resize: none; padding: 0 2px; font: inherit; text-align: center; cursor: text; background: rgba(255, 255, 255, .05); border: 1px dashed #55503f; border-radius: 4px; }
 .edit-hint { margin: 0; color: var(--accent); }
 .tip-stat { margin-top: 2px; }

@@ -10,6 +10,7 @@ import { Advisor, gain } from "./advisor";
 import { Popover } from "./skills";
 
 export type EquipSlot = { name: string; label: string; itemId?: number };
+type Affix = { text: string; label: string; type: string };
 export type Item = { id: number; name: string; base?: string; rarity: string; fits: string[]; equipped: string[]; sockets?: number; runes?: string[]; runeEffects?: string[] };
 export type Equipment = { slots: EquipSlot[]; items: Item[] };
 type Call = (cmd: string, args?: Record<string, unknown>, quiet?: boolean) => Promise<unknown>;
@@ -145,7 +146,7 @@ function runeSockets(runes: string[], hover?: (hole: HTMLElement, index: number)
 }
 
 export class ItemsView {
-  private runePicker = new Popover(); // search and list for one rune socket
+  private picker = new Popover(); // search and list: runes for a socket, or stats to add
   private eq: Equipment = { slots: [], items: [] };
   private slot?: string;
   private advisor = new Advisor<StatRow>((by) => this.call("itemSuggestions", { id: this.itemId, slot: this.slot, by }, true), () => this.draw());
@@ -717,7 +718,7 @@ export class ItemsView {
     const text = () => editing.lines.join(String.fromCharCode(10));
     type Options = { sockets: string[]; runes: Rune[] };
     const choose = (socket: number, rune: string) => {
-      this.runePicker.close();
+      this.picker.close();
       for (const b of box.querySelectorAll("button")) b.disabled = true;
       this.call("setRune", { text: text(), socket: socket + 1, rune }, true)
         .then((next) => {
@@ -732,7 +733,7 @@ export class ItemsView {
       this.call("socketOptions", { text: text() }, true)
         .then((r) => {
           const { sockets, runes } = r as Options;
-          this.runePicker.close();
+          this.picker.close();
           box.replaceChildren(
             ...(Array.isArray(sockets) ? sockets : []).map((held, i) => {
               const button = h("button", { type: "button", className: "rune-pick", ariaHasPopup: "listbox", ariaLabel: `Rune socket ${i + 1}: ${held === "None" ? "empty" : held}` },
@@ -759,7 +760,7 @@ export class ItemsView {
     const mark = () => rows.forEach((li, i) => (li.classList.toggle("active", i === active), li.setAttribute("aria-selected", String(i === active))));
     const choose = (r?: Rune) => r && !full(r) && pick(r.name);
     const update = () => {
-      const words = input.value.toLowerCase().split(/s+/).filter(Boolean);
+      const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
       results = runes.filter((r) => words.every((w) => `${r.name === "None" ? "empty socket" : r.name} ${r.label}`.toLowerCase().includes(w)));
       active = Math.max(0, input.value ? 0 : results.findIndex((r) => r.name === held));
       rows = results.map((r) => {
@@ -782,31 +783,64 @@ export class ItemsView {
       rows[active].scrollIntoView({ block: "nearest" });
     };
     update();
-    this.runePicker.open(anchor, input, list);
+    this.picker.open(anchor, input, list);
     input.focus();
     rows[active]?.scrollIntoView({ block: "center" });
   }
 
-  /** The card's "add stat" row: pick from the affixes that can roll on this base. */
+  /** The card's "add stat" button: search the affixes that can roll on this base, picking one adds it. */
   private statAdder(id: number, add: (mod: string) => void) {
-    const select = h("select", { ariaLabel: "New stat" }, h("option", { value: "" }, "Choose a stat…"));
+    const button = h("button", { type: "button", textContent: "+ Add stat", ariaHasPopup: "listbox", disabled: true });
     this.call("affixOptions", { id }, true)
       .then((r) => {
         // an empty Lua table arrives as {}, not []
-        const options = Array.isArray(r) ? (r as { text: string; label: string; type: string }[]) : [];
-        for (const [type, label] of [["Prefix", "Prefixes"], ["Suffix", "Suffixes"]]) {
-          const group = options.filter((o) => o.type === type);
-          if (group.length) select.append(h("optgroup", { label }, ...group.map((o) => h("option", { value: o.text }, o.label))));
-        }
+        const options = Array.isArray(r) ? (r as Affix[]) : [];
+        button.disabled = !options.length;
+        button.onclick = () => this.openStats(button, options, add);
       })
       .catch(() => {});
-    const submit = (e: Event) => {
-      e.preventDefault();
-      if (!select.value) return select.focus();
-      add(select.value);
-      select.value = "";
+    return h("div", { className: "tip-add" }, button);
+  }
+
+  private openStats(anchor: HTMLElement, options: Affix[], add: (mod: string) => void) {
+    const input = h("input", { type: "search", placeholder: "Stat name (life, fire res…)", ariaLabel: "Search stats" });
+    const list = h("ul", { className: "gem-results stat-results", role: "listbox" });
+    let results: Affix[] = [];
+    let rows: HTMLLIElement[] = [];
+    let active = 0;
+    const mark = () => rows.forEach((li, i) => (li.classList.toggle("active", i === active), li.setAttribute("aria-selected", String(i === active))));
+    const choose = (o?: Affix) => o && (this.picker.close(), add(o.text));
+    const update = () => {
+      const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+      results = [];
+      rows = [];
+      const nodes: HTMLLIElement[] = [];
+      for (const [type, label] of [["Prefix", "Prefixes"], ["Suffix", "Suffixes"]]) {
+        const group = options.filter((o) => o.type === type && words.every((w) => o.label.toLowerCase().includes(w)));
+        if (group.length) nodes.push(h("li", { className: "gem-section muted" }, label));
+        for (const o of group) {
+          const li = h("li", { role: "option", onmousedown: (e: MouseEvent) => (e.preventDefault(), void choose(o)) }, o.label);
+          results.push(o);
+          rows.push(li);
+          nodes.push(li);
+        }
+      }
+      active = 0;
+      list.replaceChildren(...(nodes.length ? nodes : [h("li", { className: "muted" }, "No matching stats")]));
+      mark();
     };
-    return h("form", { className: "tip-add", onsubmit: submit }, select, h("button", { type: "submit", textContent: "+ Add stat" }));
+    input.oninput = update;
+    input.onkeydown = (e) => {
+      if (e.key === "Enter") return e.preventDefault(), void choose(results[active]);
+      if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || !rows.length) return;
+      e.preventDefault();
+      active = (active + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length;
+      mark();
+      rows[active].scrollIntoView({ block: "nearest" });
+    };
+    update();
+    this.picker.open(anchor, input, list);
+    input.focus();
   }
 
   /** Save the edit (in place, or as a new version); leave edit mode only if PoB accepted it. */
