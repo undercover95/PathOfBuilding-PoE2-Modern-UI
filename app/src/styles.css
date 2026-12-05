@@ -160,7 +160,7 @@ select { font: inherit; color: var(--text); background: var(--panel-2); border: 
 .suggestion span.muted { grid-column: 2; }
 .suggestion.selected { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 22%, var(--panel-2)); }
 .skill-advice { margin-top: 4px; padding-top: 8px; border-top: 1px solid #2c2a25; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; font-size: 12px; cursor: default; }
-.skill-advice > .card-label { grid-column: 1 / -1; }
+.skill-advice > .card-label, .skill-advice > .advice-more { grid-column: 1 / -1; }
 .skill-advice > .suggestion { margin-top: 0; }
 #warnings { display: grid; gap: 8px; margin-top: 14px; font-size: 12px; }
 #warnings h2 { margin: 0; color: var(--danger); }
@@ -311,7 +311,11 @@ aside .card:hover, aside .card:focus-visible { border-color: var(--tone, var(--a
 .char-list dd { margin: 0; text-align: right; }
 
 /* main skill details inside its Skills tab row */
-.vs-enemy { margin-left: 5px; color: var(--accent); cursor: help; }
+/* a drawn circle: the ⓘ character is tiny and uneven in the system fonts */
+.vs-enemy { display: inline-grid; place-items: center; position: absolute; top: 5px; right: 5px; width: 15px; height: 15px; border: 1.5px solid var(--accent); border-radius: 50%; color: var(--accent); font: italic 700 11px/1 Georgia, serif; text-transform: none; cursor: help; }
+.main-stats > div { position: relative; }
+.main-stats > div:has(.vs-enemy) dt { padding-right: 18px; } /* the label must not run under the icon */
+.vs-enemy:hover, .vs-enemy:focus-visible { background: var(--accent); color: var(--bg); }
 .main-detail { display: grid; gap: 10px; margin-top: 4px; padding-top: 8px; border-top: 1px solid #2c2a25; }
 .main-options { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
 .main-options .main-field:has(.segmented-buttons) { flex: 1 0 100%; }

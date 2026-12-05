@@ -259,6 +259,7 @@ export class SkillsView {
 
   private advice?: Advice | "loading"; // supports worth adding to the main skill
 
+  private adviceShown = 3; // suggestions on screen; "Show more" adds three
   private compared = new Set<string>(); // the suggested supports whose combined stats are being shown
 
   /** A second click on the same support lets go of it. */
@@ -279,6 +280,7 @@ export class SkillsView {
   setAdvice(advice?: Advice | "loading") {
     if (!advice && !this.advice) return;
     this.advice = advice;
+    this.adviceShown = 3;
     if (this.compared.size) this.compared.clear(), (this.previewStats = undefined), this.previewSeq++;
     hideExplanation(); // the card it belongs to is about to be replaced
     this.draw();
@@ -430,7 +432,8 @@ export class SkillsView {
       this.caption.attach(art, name, { icon, load: () => this.tip(this.catalogTips, gemId, { gemId }) });
       art.addEventListener("mouseenter", hideExplanation); // one card at a time
     });
-    return nodes.length ? h("div", { className: "skill-advice" }, label, ...nodes) : null;
+    const more = nodes.length > this.adviceShown ? h("button", { type: "button", className: "advice-more", textContent: "Show more", onclick: () => ((this.adviceShown += 3), this.draw()) }) : "";
+    return nodes.length ? h("div", { className: "skill-advice" }, label, ...nodes.slice(0, this.adviceShown), more) : null;
   }
 
   /** The card's Edit: the skill gem's level and quality, with on/off and remove for the whole skill. */
@@ -667,7 +670,7 @@ function mainDetail(g: SkillGroup, main: MainSkill, stats: StatRow[], minionStat
     const help = (minion && MINION_HELP[st.key]) || STAT_HELP[st.key];
     const next = minion || !preview ? undefined : (preview.find((p) => p.key === st.key)?.value ?? "—");
     const changed = next !== undefined && stripCodes(next) !== stripCodes(st.value);
-    const mark = assumes && VS_ENEMY.test(st.key) ? h("span", { className: "vs-enemy", textContent: "ⓘ", title: "" }) : null;
+    const mark = assumes && VS_ENEMY.test(st.key) ? h("span", { className: "vs-enemy", textContent: "i", title: "" }) : null;
     if (mark) {
       mark.setAttribute("aria-label", assumes);
       explain(mark, assumes);

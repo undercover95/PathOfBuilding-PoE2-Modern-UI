@@ -1253,7 +1253,6 @@ function handlers.supportSuggestions()
 			if gain >= 1 then table.insert(rows, { gemId = candidate.id, name = data.name, gain = gain }) end
 		end
 		table.sort(rows, function(a, b) return a.gain > b.gain or (a.gain == b.gain and a.name < b.name) end)
-		while #rows > 3 do table.remove(rows) end
 		if rows[1] then
 			result = {
 				group = index, skill = skills[group.mainActiveSkill or 1].activeEffect.grantedEffect.name,
