@@ -109,7 +109,7 @@ aside:not(.insights) > .side-toggle { right: 10px; }
 .left-closed > aside:not(.insights), .right-closed > .insights { padding: 16px 0; overflow: hidden; }
 .left-closed > aside:not(.insights) > :not(.side-toggle, h2), .right-closed > .insights > :not(.side-toggle, .performance), .right-closed > .insights > .performance > :not(h2) { display: none; }
 /* the title stays, read top to bottom under the button */
-.left-closed > aside:not(.insights) > h2, .right-closed .performance h2 { writing-mode: vertical-rl; width: 100%; margin: 28px 0 0; padding: 0; text-align: left; white-space: nowrap; }
+.left-closed > aside:not(.insights) > h2, .right-closed .performance h2 { writing-mode: vertical-rl; width: fit-content; margin: 28px auto 0; padding: 0; text-align: left; white-space: nowrap; }
 .left-closed > aside:not(.insights) > .side-toggle { right: 4px; }
 .right-closed > .insights > .side-toggle { left: 4px; }
 aside { background: var(--panel); padding: 16px; overflow: auto; }

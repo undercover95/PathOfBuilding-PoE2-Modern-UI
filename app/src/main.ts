@@ -431,7 +431,7 @@ async function setupUiScale() {
 
 window.addEventListener("DOMContentLoaded", () => {
   setupUiScale();
-  // either sidebar folds to a thin strip; remembered for next time
+  // either sidebar folds to a thin strip; both start open
   for (const button of document.querySelectorAll<HTMLButtonElement>(".side-toggle")) {
     const side = button.dataset.side!;
     const name = side === "left" ? "character" : "performance";
@@ -441,10 +441,9 @@ window.addEventListener("DOMContentLoaded", () => {
       button.title = `${closed ? "Show" : "Hide"} the ${name} sidebar`;
       button.ariaLabel = button.title;
       button.ariaExpanded = String(!closed);
-      localStorage.setItem(`${side}Closed`, closed ? "1" : "");
     };
     button.onclick = () => set(button.ariaExpanded === "true");
-    set(!!localStorage.getItem(`${side}Closed`));
+    set(false);
   }
   const showExportDir = (dir?: string | null) => {
     $("export-dir").textContent = dir || "Downloads";
@@ -466,14 +465,14 @@ window.addEventListener("DOMContentLoaded", () => {
   skillsView = new SkillsView($("skills-view"), call);
   itemsView = new ItemsView($("items-view"), call, (args) => skillsView.preview(args));
 
-  for (const tab of document.querySelectorAll<HTMLButtonElement>("[role=tab]")) {
+  for (const tab of document.querySelectorAll<HTMLButtonElement>(".tabs [role=tab]")) {
     tab.onclick = () => {
-      for (const t of document.querySelectorAll<HTMLButtonElement>("[role=tab]")) {
+      for (const t of document.querySelectorAll<HTMLButtonElement>(".tabs [role=tab]")) {
         const on = t === tab;
         t.setAttribute("aria-selected", String(on));
         $(`tab-${t.dataset.tab}`).hidden = !on;
       }
-      if (tab.dataset.tab === "gear") skillsView.scheduleDps();
+      if (tab.dataset.tab === "gear") skillsView.scheduleDps(), skillsView.showMain();
     };
   }
 

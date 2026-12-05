@@ -319,6 +319,11 @@ export class SkillsView {
     this.scheduleDps();
   }
 
+  /** The main skill can sit far down the list: bring its card to the top of the column. */
+  showMain() {
+    this.root.querySelector(".skill-row.main")?.scrollIntoView({ block: "start" });
+  }
+
   /** Per-skill DPS is an extra calculation per group, so only run it while the tab is visible. */
   scheduleDps() {
     clearTimeout(this.dpsTimer);
